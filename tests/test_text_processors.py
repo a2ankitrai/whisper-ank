@@ -54,6 +54,16 @@ class TestFillerRemover:
         assert remover.process("Hmm. Okay then") == "Okay then"
         assert remover.process("I said um.") == "I said."
 
+    def test_punctuation_edge_cases(self):
+        from whisper_dictation.text_processors import FillerRemover
+
+        remover = FillerRemover()
+
+        assert remover.process("Uh... what?") == "What?"
+        assert remover.process("Hello, um.") == "Hello."
+        assert remover.process("Umm") == ""
+        assert remover.process("Um, yes. and then") == "Yes. and then"  # only one sentence
+
     def test_does_not_touch_words_containing_fillers(self):
         from whisper_dictation.text_processors import FillerRemover
 

@@ -11,7 +11,6 @@ from pathlib import Path
 
 from .config import DictationConfig
 from .config_store import ConfigStore
-from .dictation_app import DictationApp
 
 
 PID_FILE = Path.home() / ".whisper_dictation" / "wisperank.pid"
@@ -63,16 +62,17 @@ def apply_cli_overrides(config: DictationConfig, explicit: dict) -> DictationCon
         )
     if "replay_hotkey" in explicit:
         changes["replay_hotkey"] = DictationConfig._parse_replay_hotkey(explicit["replay_hotkey"])
-    if "snippets_file" in explicit:
-        changes["snippets"] = {
-            **config.snippets,
-            **DictationConfig._load_snippets(explicit["snippets_file"]),
-        }
     if "dictionary_file" in explicit:
         changes["dictionary_path"] = explicit["dictionary_file"]
 
     config = dataclasses.replace(config, **changes)
     config.reload_user_files()
+    if "snippets_file" in explicit:
+        # Kept out of `snippets` so this run's file never lands in config.json.
+        config.file_snippets = {
+            **config.file_snippets,
+            **DictationConfig._load_snippets(explicit["snippets_file"]),
+        }
     return config
 
 
@@ -92,6 +92,15 @@ def _running_pid() -> int | None:
         ["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True
     ).stdout
     return pid if "dictation.py" in command or "whisper_dictation" in command else None
+
+
+def release_pid_file() -> None:
+    """Remove our PID file (only if it is still ours)."""
+    try:
+        if PID_FILE.read_text().strip() == str(os.getpid()):
+            PID_FILE.unlink()
+    except OSError:
+        pass
 
 
 def _print_permission_help() -> None:
@@ -121,10 +130,10 @@ Examples:
   python dictation.py --target-language nl     # English → Dutch translation
   python dictation.py --hotwords "OpenAI,Whisper,GitHub"
   python dictation.py --hotkey ctrl+shift      # Custom hotkey
-
-Options apply on top of your saved Settings for this run only.
   python dictation.py --recording-mode toggle  # Press once to start/stop
   python dictation.py --no-gui                # Headless, no menu bar app
+
+Options apply on top of your saved Settings, for this run only.
         """
     )
 
@@ -245,41 +254,53 @@ Options apply on top of your saved Settings for this run only.
               "(menu bar 🎙️ → Quit, or ./stop_dictation.sh).")
         sys.exit(1)
 
+    # Claim the PID file before the slow imports below, so launchers can
+    # tell quickly that we started.
+    PID_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PID_FILE.write_text(str(os.getpid()))
+
+    overrides = {
+        k: v for k, v in explicit_args(parser, sys.argv[1:]).items() if k != "no_gui"
+    }
     try:
         config = ConfigStore().load()
         if config is None:
             config = DictationConfig.from_args(args)
         else:
-            config = apply_cli_overrides(config, explicit_args(parser, sys.argv[1:]))
+            config = apply_cli_overrides(config, overrides)
     except ValueError as e:
+        release_pid_file()
         parser.error(str(e))
 
     if args.no_gui:
         _print_permission_help()
 
-    PID_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PID_FILE.write_text(str(os.getpid()))
-
     exit_code = 0
     try:
+        from .dictation_app import DictationApp
+
         app = DictationApp(config=config)
+        # Options typed for this run must not end up in the saved settings
+        # when the user later changes something in the menu or Settings.
+        app.persist_config = not overrides
         if args.no_gui:
+            # Without a Cocoa run loop the frontmost-app lookup never
+            # updates, so the focus guard can't work there.
+            app.typer.focus_guard = False
             app.run()
         else:
             from .menu_bar_app import MenuBarApp
 
-            MenuBarApp(app).run()
+            # Quitting the menu bar app ends the process inside Cocoa, so
+            # the cleanup below never runs in GUI mode.
+            MenuBarApp(app, on_quit=release_pid_file).run()
     except KeyboardInterrupt:
         print("\n👋 Goodbye!")
     except Exception as e:
         print(f"❌ Fatal error: {e}", file=sys.stderr)
         exit_code = 1
 
-    try:
-        if PID_FILE.read_text().strip() == str(os.getpid()):
-            PID_FILE.unlink()
-    except OSError:
-        pass
+    release_pid_file()
 
     # PortAudio's atexit handler can block forever while terminating a stream,
     # which would leave a zombie process holding the hotkey. Everything of ours

@@ -25,10 +25,11 @@ class FillerRemover(TextProcessor):
 
     # A hesitation sound plus the punctuation that usually trails it.
     _FILLER = re.compile(
-        r"(?<![\w'-])(?:um+|uh+|uhm+|erm+|ah+|eh+|hm+|mm+)(?![\w'-])(\s*[,.!?]?)",
+        r"(?<![\w'-])(?:um+|uh+|uhm+|erm+|ah+|eh+|hm+|mm+)(?![\w'-])"
+        r"(\s*(?:\.\.\.|…|[,.!?]))?",
         re.IGNORECASE,
     )
-    _SENTENCE_START = re.compile(r"(?:^|[.!?])\s*$")
+    _SENTENCE_START = re.compile(r"(?:^|[.!?…])\s*$")
 
     def process(self, text: str) -> str:
         """Remove hesitation sounds and tidy the punctuation they leave behind."""
@@ -39,31 +40,33 @@ class FillerRemover(TextProcessor):
         pos = 0
         capitalize_next = False
         for match in self._FILLER.finditer(text):
-            out += text[pos:match.start()]
+            out += self._segment(text[pos:match.start()], capitalize_next)
+            if text[pos:match.start()].strip():
+                capitalize_next = False
             pos = match.end()
-            trailing = match.group(1).strip()
+            trailing = (match.group(1) or "").strip()
             if self._SENTENCE_START.search(out):
-                # "Hmm. Okay" / "Um, so": drop it with its punctuation and
-                # keep the sentence capitalised if it was.
+                # "Hmm. Okay" / "Um, so": drop it with its punctuation, and
+                # keep that sentence capitalised if the filler started it.
                 capitalize_next = capitalize_next or match.group(0)[:1].isupper()
-            elif trailing in ".!?":
-                # "I said um." keeps its full stop.
-                out = out.rstrip() + trailing + " "
+            elif trailing in (".", "!", "?", "...", "…"):
+                # "I said um." keeps its full stop; "Hello, um." loses the comma.
+                out = out.rstrip().rstrip(",") + trailing + " "
             else:
                 out += " "
-        out += text[pos:]
+        out += self._segment(text[pos:], capitalize_next)
 
         result = re.sub(r"\s+", " ", out)
         result = re.sub(r"\s+([,.!?;:])", r"\1", result)  # "so ," -> "so,"
         result = re.sub(r",(?:\s*,)+", ",", result)  # ", ," -> ","
-        result = result.strip(" ,")
-        if capitalize_next:
-            result = re.sub(
-                r"(^|[.!?]\s+)([a-z])",
-                lambda m: m.group(1) + m.group(2).upper(),
-                result,
-            )
-        return result
+        return result.strip(" ,")
+
+    @staticmethod
+    def _segment(segment: str, capitalize: bool) -> str:
+        """The text between fillers, its first letter capitalised if asked."""
+        if not capitalize:
+            return segment
+        return re.sub(r"^(\W*)([a-z])", lambda m: m.group(1) + m.group(2).upper(), segment)
 
 
 class SnippetExpander(TextProcessor):

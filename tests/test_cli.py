@@ -90,7 +90,8 @@ class TestApplyCliOverrides:
         merged = apply_cli_overrides(
             self._saved(tmp_path, snippets={"sig": "Best"}), {"snippets_file": str(f)}
         )
-        assert merged.snippets == {"sig": "Best", "addr": "1 Main St"}
+        assert merged.all_snippets == {"sig": "Best", "addr": "1 Main St"}
+        assert merged.to_json_dict()["snippets"] == {"sig": "Best"}  # not persisted
 
 
 class TestSingleInstance:

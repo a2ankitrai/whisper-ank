@@ -1,5 +1,7 @@
 .DS_Store
 dictation.log
+dictation.log.*
+build_error.txt
 dictation.pid
 
 # Python

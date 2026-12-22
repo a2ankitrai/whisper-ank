@@ -81,7 +81,9 @@ def secure_input_holder() -> str | None:
     Runs subprocesses, so call it on a state change, not on every poll.
     """
     try:
-        pid = parse_secure_input_pid(_run("ioreg", "-l", "-w0"))
+        # The console-session record at depth 1 holds the PID (0.01s vs ~1s
+        # for a full `ioreg -l`).
+        pid = parse_secure_input_pid(_run("ioreg", "-d1", "-k", "IOConsoleUsers", "-w0"))
         if pid is None:
             return None
         command = _run("ps", "-p", str(pid), "-o", "command=").strip()

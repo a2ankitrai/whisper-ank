@@ -157,3 +157,15 @@ class TestPermissionWatch:
         with patch("whisper_dictation.permissions.check_all") as check:
             app._check_permissions()
             check.assert_not_called()
+
+
+class TestNothingToType:
+    def test_filler_only_recording_types_nothing(self, app):
+        from whisper_dictation.text_processors import FillerRemover
+
+        app.processors = [FillerRemover()]
+        app.transcriber.transcribe.return_value = "Umm."
+        app._process_recording(np.zeros(16000, dtype=np.float32))
+        app.typer.type_text.assert_not_called()
+        assert not app.history
+        assert "nothing was typed" in app.status()[1]

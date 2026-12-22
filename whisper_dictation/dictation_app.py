@@ -76,6 +76,8 @@ class DictationApp:
             )
 
         self.config = config
+        # False when started with command-line options (see cli.main).
+        self.persist_config = True
 
         # Core components
         self.recorder = AudioRecorder()
@@ -575,6 +577,11 @@ class DictationApp:
                         print(f"✨ {processor_name}: {_describe(new_text)}")
                         processed = new_text
 
+                if not processed.strip():
+                    # e.g. the whole recording was "umm"
+                    print("⚠️  Nothing left to type after processing")
+                    self._show_notice("Only filler words were heard, so nothing was typed.")
+                    return
                 self.history.append(processed)
                 if self.typer.type_text(processed + " ") is False:
                     replay = format_hotkey(*self.replay_hotkey)

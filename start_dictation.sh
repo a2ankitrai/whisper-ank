@@ -9,10 +9,11 @@ cd "$(dirname "$0")"
 PID_FILE="$HOME/.whisper_dictation/wisperank.pid"
 APP="${WISPERANK_APP_DIR:-$HOME/Applications}/WisperAnk.app"
 
+# The PID in the file, if that process is still WisperAnk (PIDs get reused).
 running_pid() {
     local pid
     pid="$(cat "$PID_FILE" 2>/dev/null)" || return 1
-    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && echo "$pid"
+    [ -n "$pid" ] && ps -p "$pid" -o command= 2>/dev/null | grep -q "dictation.py" && echo "$pid"
 }
 
 if pid="$(running_pid)"; then
@@ -30,18 +31,16 @@ fi
 if ./build_app.sh >/dev/null 2>build_error.txt; then
     rm -f build_error.txt
     open "$APP" --args "$@"
-    how="app"
 else
     echo "⚠️  Couldn't build the WisperAnk app ($(head -n 1 build_error.txt)); running"
     echo "   it from this terminal instead, so permissions go to your terminal app."
     rm -f build_error.txt
     nohup ./venv/bin/python -u dictation.py "$@" >> dictation.log 2>&1 &
     disown
-    how="terminal"
 fi
 
 # Wait for it to come up, and report a crash instead of a false success.
-for _ in $(seq 1 20); do
+for _ in $(seq 1 60); do
     sleep 0.5
     if pid="$(running_pid)"; then
         echo "✅ WisperAnk is running (PID $pid). Look for 🎙️ in the menu bar."

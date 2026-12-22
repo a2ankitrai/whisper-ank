@@ -212,7 +212,8 @@ Press **Save** in Settings after editing.
 ### Command-line options
 
 When starting from a terminal you can override settings for that run, e.g.
-`./start_dictation.sh --model small`. Options are applied on top of your saved settings.
+`./start_dictation.sh --model small`. Options are applied on top of your saved settings
+and aren't saved (unless you press **Save** in Settings during that run).
 Run `~/.wisperank/venv/bin/python ~/.wisperank/dictation.py --help` for the full list.
 `--no-gui` runs WisperAnk in the terminal without the menu bar icon.
 
@@ -281,7 +282,12 @@ run the install line again.
 
 #### WisperAnk asks for permissions again after an update
 Expected: WisperAnk isn't signed with a paid Apple developer certificate, so macOS treats each
-updated version as a new app. Allow the permissions once more.
+updated version as a new app. Allow the permissions once more. (Routine Homebrew updates of
+Python don't affect WisperAnk.)
+
+#### "WisperAnk needs a quick repair"
+The Python it was installed with was removed (for example `brew uninstall`, or a switch to a
+new Python version). Run the [install line](#install) again.
 
 #### Transcription is slow
 Choose a smaller model in Settings. On Apple Silicon, make sure Terminal isn't running under

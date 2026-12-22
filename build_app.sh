@@ -40,6 +40,21 @@ trap 'rm -rf "$(dirname "$BUILD")"' EXIT
 mkdir -p "$BUILD/Contents/MacOS" "$BUILD/Contents/Resources"
 cp "$REAL_PY" "$BUILD/Contents/MacOS/python-real"
 
+# Homebrew links Python.app against a versioned folder (Cellar/python@3.14/
+# 3.14.7/...) that `brew upgrade` deletes. Point it at Homebrew's stable
+# opt/ link instead, so Python patch updates neither break the app nor
+# change it (which would make macOS forget its permissions).
+LIB="$(otool -L "$BUILD/Contents/MacOS/python-real" | awk '/Python.framework/ {print $1; exit}')"
+case "$LIB" in
+    */Cellar/*)
+        STABLE="$(echo "$LIB" | sed -E 's#/Cellar/([^/]+)/[^/]+/#/opt/\1/#')"
+        if [ -e "$STABLE" ] && command -v install_name_tool >/dev/null 2>&1; then
+            install_name_tool -change "$LIB" "$STABLE" "$BUILD/Contents/MacOS/python-real" 2>/dev/null
+            codesign --force --sign - "$BUILD/Contents/MacOS/python-real" >/dev/null 2>&1
+        fi
+        ;;
+esac
+
 # Launcher: the bundle's main executable. exec keeps the process inside the
 # bundle, so macOS names it (and its permissions) after the bundle.
 cat > "$BUILD/Contents/MacOS/WisperAnk" <<LAUNCH
@@ -50,7 +65,13 @@ if [ -f dictation.log ] && [ "\$(stat -f%z dictation.log)" -gt 5000000 ]; then
     mv -f dictation.log dictation.log.1
 fi
 export PYTHONPATH="$SITE_PACKAGES:$REPO"
-exec "\$(dirname "\$0")/python-real" -u dictation.py "\$@" >> dictation.log 2>&1
+PY="\$(dirname "\$0")/python-real"
+if ! "\$PY" -c "" 2>/dev/null; then
+    echo "❌ \$(date): WisperAnk's Python was removed or updated; run the installer again." >> dictation.log
+    osascript -e 'display alert "WisperAnk needs a quick repair" message "The Python it uses was updated or removed. Run the WisperAnk install command again (see the README) to fix it."' >/dev/null 2>&1
+    exit 1
+fi
+exec "\$PY" -u dictation.py "\$@" >> dictation.log 2>&1
 LAUNCH
 chmod +x "$BUILD/Contents/MacOS/WisperAnk"
 

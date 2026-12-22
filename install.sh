@@ -27,13 +27,15 @@ if [ ! -f "$SELF_DIR/dictation.py" ] || [ ! -d "$SELF_DIR/whisper_dictation" ]; 
     say "⬇️  Downloading WisperAnk to $HOME_DIR"
     # Use git only if the developer tools are installed: on a fresh Mac,
     # calling git pops up an "install developer tools" dialog instead.
-    if xcode-select -p >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
-        if [ -d "$HOME_DIR/.git" ]; then
-            git -C "$HOME_DIR" pull --ff-only --quiet
-        else
-            git clone --quiet --branch "$BRANCH" "$REPO_URL.git" "$HOME_DIR"
-        fi
+    HAVE_GIT=0
+    xcode-select -p >/dev/null 2>&1 && command -v git >/dev/null 2>&1 && HAVE_GIT=1
+    if [ "$HAVE_GIT" = 1 ] && [ -d "$HOME_DIR/.git" ]; then
+        git -C "$HOME_DIR" pull --ff-only --quiet
+    elif [ "$HAVE_GIT" = 1 ] && [ ! -e "$HOME_DIR" ]; then
+        git clone --quiet --branch "$BRANCH" "$REPO_URL.git" "$HOME_DIR"
     else
+        # No developer tools, or an earlier download without git: refresh
+        # the files in place (venv/ and the log are kept).
         mkdir -p "$HOME_DIR"
         curl -fsSL "$REPO_URL/archive/refs/heads/$BRANCH.tar.gz" \
             | tar -xz --strip-components=1 -C "$HOME_DIR"
@@ -86,7 +88,10 @@ find_python() {
         done
         candidates+=("python3.$minor")
     done
-    candidates+=("python3")
+    # Plain `python3` last, but never Apple's /usr/bin/python3: it is too
+    # old, and on a Mac without developer tools merely running it pops up
+    # an "install developer tools" dialog.
+    [ "$(command -v python3)" != "/usr/bin/python3" ] && candidates+=("python3")
 
     for candidate in "${candidates[@]}"; do
         command -v "$candidate" >/dev/null 2>&1 || continue
@@ -120,7 +125,10 @@ fi
 say "✅ Using $("$PY" --version) at $(command -v "$PY")"
 
 # --- 3. Virtual environment -------------------------------------------------
-if [ -x venv/bin/python ] && [ "$(check_python venv/bin/python)" != "bad" ]; then
+VENV_STATE="$( [ -x venv/bin/python ] && check_python venv/bin/python || echo missing )"
+# Reuse the environment unless it's broken/too old, or a better (app-capable)
+# Python is now available than the one it was made with.
+if [ "$VENV_STATE" = ok ] || { [ "$VENV_STATE" = noframework ] && [ "$(check_python "$PY")" != ok ]; }; then
     say "♻️  Reusing the existing environment in venv/"
 else
     say "📦 Creating a private Python environment in venv/"

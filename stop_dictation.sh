@@ -6,7 +6,8 @@ PID_FILE="$HOME/.whisper_dictation/wisperank.pid"
 # dictation.pid: written by older versions of start_dictation.sh.
 PID="$(cat "$PID_FILE" 2>/dev/null || cat dictation.pid 2>/dev/null)"
 
-if [ -z "$PID" ] || ! kill -0 "$PID" 2>/dev/null; then
+# Only signal it if it's still WisperAnk: a stale file may name a reused PID.
+if [ -z "$PID" ] || ! ps -p "$PID" -o command= 2>/dev/null | grep -q "dictation.py"; then
     echo "WisperAnk isn't running."
     rm -f "$PID_FILE" dictation.pid
     exit 0

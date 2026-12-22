@@ -79,6 +79,7 @@ class TextTyper:
 
     def __init__(self, prompt: bool = False):
         self.source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState)
+        self.focus_guard = True
         if prompt:
             _ensure_accessibility_permission()
 
@@ -107,9 +108,14 @@ class TextTyper:
                 f"system-wide until it's turned off."
             )
 
-        target = _frontmost_pid()
+        target = _frontmost_pid() if self.focus_guard else None
         for i, char in enumerate(text):
-            if i and i % self.FOCUS_CHECK_EVERY == 0 and _frontmost_pid() != target:
+            if (
+                target is not None
+                and i
+                and i % self.FOCUS_CHECK_EVERY == 0
+                and _frontmost_pid() != target
+            ):
                 print("⚠️  Focus moved to another app; stopped typing")
                 return False
             self._type_char(char)

@@ -50,9 +50,11 @@ def bundle_path() -> str | None:
 class MenuBarApp(rumps.App):
     """macOS menu bar presence for a running DictationApp."""
 
-    def __init__(self, dictation_app: DictationApp):
+    def __init__(self, dictation_app: DictationApp, on_quit=None):
         super().__init__(format_status_title("loading"), quit_button=None)
         self.dictation_app = dictation_app
+        if on_quit is not None:
+            rumps.events.before_quit.register(on_quit)
         self._settings_window = None
         self._permissions_window = None
         self._onboarding_shown = False
@@ -146,11 +148,12 @@ class MenuBarApp(rumps.App):
         self._save(new_config)
         sender.state = new_config.audio_feedback
 
-    @staticmethod
-    def _save(config) -> None:
+    def _save(self, config) -> None:
         """Menu toggles persist like the Settings window does."""
         from .config_store import ConfigStore
 
+        if not self.dictation_app.persist_config:
+            return
         try:
             ConfigStore().save(config)
         except OSError as e:
