@@ -334,3 +334,48 @@ class TestAudioRecorderSaveWav:
                 assert wf.getnframes() == 0
         finally:
             path.unlink(missing_ok=True)
+
+
+class TestIdleRelease:
+    @patch("whisper_dictation.audio_recorder.sd.InputStream")
+    def test_releases_microphone_after_idle(self, mock_input_stream):
+        import time
+
+        stream = mock_input_stream.return_value
+        stream.active = True
+        recorder = AudioRecorder(idle_release=0.05)
+        recorder.start()
+        recorder.stop()
+        assert recorder.stream is stream  # still open right after
+        time.sleep(0.3)
+        assert recorder.stream is None
+        stream.close.assert_called_once()
+
+    @patch("whisper_dictation.audio_recorder.sd.InputStream")
+    def test_new_recording_cancels_release(self, mock_input_stream):
+        import time
+
+        stream = mock_input_stream.return_value
+        stream.active = True
+        recorder = AudioRecorder(idle_release=0.1)
+        recorder.start()
+        recorder.stop()
+        recorder.start()  # before the timer fires
+        time.sleep(0.3)
+        assert recorder.stream is stream
+        stream.close.assert_not_called()
+        recorder.close()
+
+    @patch("whisper_dictation.audio_recorder.sd.InputStream")
+    def test_reopens_after_release(self, mock_input_stream):
+        import time
+
+        mock_input_stream.return_value.active = True
+        recorder = AudioRecorder(idle_release=0.05)
+        recorder.start()
+        recorder.stop()
+        time.sleep(0.3)
+        recorder.start()
+        assert mock_input_stream.call_count == 2
+        assert recorder.stream is not None
+        recorder.close()

@@ -13,20 +13,27 @@ import sounddevice as sd
 class AudioRecorder:
     """Records audio from the microphone.
 
-    The input stream is opened once and kept open for the lifetime of the app.
-    Opening/closing a CoreAudio stream for every dictation is what used to
-    deadlock inside PortAudio (`sounddevice.abort()` never returning), which
-    wedged the hotkey and left the microphone dead until a restart. Starting
-    and stopping a recording is now just a flag flip, which also means no
-    audio is lost while the device spins up.
+    The input stream is opened on the first recording and kept open while
+    dictation is in use. Opening/closing a CoreAudio stream for every
+    dictation is what used to deadlock inside PortAudio (`sounddevice.abort()`
+    never returning), which wedged the hotkey and left the microphone dead
+    until a restart. Starting and stopping a recording is just a flag flip,
+    which also means no audio is lost while the device spins up.
+
+    After `idle_release` seconds without a recording the stream is closed,
+    so macOS's orange "microphone in use" light doesn't stay on all day.
     """
 
-    def __init__(self, sample_rate: int = 16000):
+    IDLE_RELEASE_SECONDS = 120.0
+
+    def __init__(self, sample_rate: int = 16000, idle_release: float | None = IDLE_RELEASE_SECONDS):
         self.sample_rate = sample_rate
+        self.idle_release = idle_release
         self.recording = False
         self.audio_chunks: list[np.ndarray] = []
         self.stream = None
         self.lock = threading.Lock()
+        self._idle_timer: threading.Timer | None = None
 
     def _audio_callback(self, indata, frames, time_info, status):
         if status:
@@ -66,6 +73,7 @@ class AudioRecorder:
     def start(self):
         """Start capturing audio into the buffer."""
         with self.lock:
+            self._cancel_idle_timer()
             self.audio_chunks = []
             self.recording = True
 
@@ -79,11 +87,12 @@ class AudioRecorder:
     def stop(self) -> np.ndarray | None:
         """Stop capturing and return the recorded audio.
 
-        The stream deliberately stays open; see the class docstring.
+        The stream stays open for a while; see the class docstring.
         """
         with self.lock:
             self.recording = False
             chunks, self.audio_chunks = self.audio_chunks, []
+            self._schedule_idle_release()
 
         if not chunks:
             return None
@@ -91,9 +100,36 @@ class AudioRecorder:
         audio = np.concatenate(chunks, axis=0).flatten()
         return audio
 
+    def _cancel_idle_timer(self) -> None:
+        """Call with self.lock held."""
+        if self._idle_timer is not None:
+            self._idle_timer.cancel()
+            self._idle_timer = None
+
+    def _schedule_idle_release(self) -> None:
+        """Call with self.lock held."""
+        self._cancel_idle_timer()
+        if self.idle_release is None or self.stream is None:
+            return
+        timer = threading.Timer(self.idle_release, self._release_if_idle)
+        timer.daemon = True
+        self._idle_timer = timer
+        timer.start()
+
+    def _release_if_idle(self) -> None:
+        """Close the stream unless a recording started in the meantime."""
+        with self.lock:
+            if self.recording or self._idle_timer is None:
+                return
+            self._idle_timer = None
+            stream, self.stream = self.stream, None
+        if stream is not None and not self._close_stream(stream):
+            print("⚠️  Audio device did not release in time", file=sys.stderr)
+
     def close(self):
         """Release the microphone (called on shutdown)."""
         with self.lock:
+            self._cancel_idle_timer()
             self.recording = False
         stream, self.stream = self.stream, None
         if stream is not None and not self._close_stream(stream):
