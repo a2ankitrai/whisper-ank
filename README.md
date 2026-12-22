@@ -232,10 +232,12 @@ The commands assume the default install location `~/.wisperank`.
 brew install openjdk
 ```
 
-**Grammar correction: Gramformer** (AI-based, slower, ~1 GB including PyTorch):
+**Grammar correction: Gramformer** (AI-based; ~2 GB including PyTorch and its model; adds
+about half a second per dictation, and the first use downloads the model):
 
 ```bash
-~/.wisperank/venv/bin/pip install -U git+https://github.com/PrithivirajDamodaran/Gramformer.git
+~/.wisperank/venv/bin/pip install torch git+https://github.com/PrithivirajDamodaran/Gramformer.git
+~/.wisperank/venv/bin/python -m spacy download en_core_web_sm
 ```
 
 **Translation from English into another language** (Argos Translate, offline). Each

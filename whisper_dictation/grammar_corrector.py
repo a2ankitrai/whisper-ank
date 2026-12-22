@@ -74,7 +74,11 @@ class GramformerCorrector(GrammarCorrector):
                 print("✅ Gramformer loaded!")
             except ImportError as e:
                 print(f"⚠️  Gramformer not available: {e}", file=sys.stderr)
-                print("   Install with: pip install -U git+https://github.com/PrithivirajDamodaran/Gramformer.git")
+                print(
+                    "   Install with: pip install torch "
+                    "git+https://github.com/PrithivirajDamodaran/Gramformer.git "
+                    "&& python -m spacy download en_core_web_sm"
+                )
                 # Fall back to pass-through
                 self._model = "unavailable"
         return self._model
