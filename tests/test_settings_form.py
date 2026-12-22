@@ -30,13 +30,16 @@ def _base_fields(**overrides) -> dict:
 class TestBuildConfigFromFields:
     """Tests for build_config_from_fields()."""
 
-    def test_builds_matching_default_config(self):
+    def test_builds_matching_default_config(self, tmp_path):
         from whisper_dictation.config import DictationConfig
         from whisper_dictation.settings_form import build_config_from_fields
 
-        config = build_config_from_fields(_base_fields(), base=DictationConfig())
+        # Point at a missing file so the developer's real
+        # ~/.whisper_dictation/dictionary.txt can't leak into the result.
+        base = DictationConfig(dictionary_path=str(tmp_path / "dictionary.txt"))
+        config = build_config_from_fields(_base_fields(), base=base)
 
-        assert config == DictationConfig()
+        assert config == base
 
     def test_auto_language_and_none_target_language_become_none(self):
         from whisper_dictation.config import DictationConfig

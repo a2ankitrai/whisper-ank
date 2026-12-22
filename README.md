@@ -1,763 +1,449 @@
-# Whisper Dictation
+# WisperAnk — local voice dictation for macOS
 
-A local speech-to-text dictation application that types transcribed text directly into any focused application on macOS. No cloud services, no API keys — everything runs locally on your machine.
+Hold a hotkey, speak, release: your words are typed into whatever app you're using.
+Speech recognition runs **entirely on your Mac** with [Whisper](https://github.com/openai/whisper)
+(via [faster-whisper](https://github.com/SYSTRAN/faster-whisper)). No account, no API key, and
+no audio ever leaves your computer.
 
 ![Platform](https://img.shields.io/badge/platform-macOS-blue)
-![Python](https://img.shields.io/badge/python-3.9+-green)
+![Python](https://img.shields.io/badge/python-3.10--3.14-green)
 ![License](https://img.shields.io/badge/license-MIT-orange)
 
----
-
-## Table of Contents
-
-- [Features](#features)
-- [How It Works](#how-it-works)
-- [Prerequisites](#prerequisites)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Configuration Options](#configuration-options)
-- [Whisper Models](#whisper-models)
-- [Troubleshooting](#troubleshooting)
-- [Testing](#testing)
-- [Architecture](#architecture)
-- [Limitations](#limitations)
-- [Contributing](#contributing)
+- ⌨️ **Works in any app:** editors, browsers, Slack, terminals, anything with a text cursor
+- 🎯 **Push-to-talk or toggle:** hold `Option+D` to talk, or press once to start and again to stop
+- 🎙️ **Menu bar app** with a native Settings window. Changes apply without a restart.
+- 🌍 **99 languages**, mixed-language speech, and translation into English
+- 📖 **Personal dictionary** for names and jargon Whisper keeps getting wrong
+- ✨ Optional grammar correction and offline translation into other languages
 
 ---
 
-## Features
+## Contents
 
-| Feature | Description |
-|---------|-------------|
-| 🎤 **100% Local** | Uses Faster-Whisper — no internet, no cloud, complete privacy |
-| ⌨️ **Universal Typing** | Types into ANY focused app: editors, terminals, browsers, chat apps |
-| 🎯 **Push-to-Talk** | Hold `Cmd+Shift` to record (configurable), release to transcribe |
-| 📝 **Auto Punctuation** | Whisper adds proper grammar, punctuation, and capitalization |
-| 🚀 **Fast** | Faster-Whisper is 4x faster than standard Whisper |
-| 🌍 **Multilingual** | Supports 99 languages with automatic detection |
-| 🔄 **Code-Mixing** | Handles mixed languages in same sentence (e.g., English+Hindi+Dutch) |
-| ✨ **Grammar Correction** | LanguageTool (rule-based) or Gramformer (AI-based) |
-| 🌐 **Translation** | Whisper (any→English) + Argos Translate (English→target language) |
-| 🔇 **Filler Removal** | Automatically removes "um", "uh", "like", "you know" |
-| 📋 **Snippets** | Voice-triggered text shortcuts (e.g., "insert signature") |
-| 🔤 **Hotwords** | Custom dictionary for proper nouns and jargon |
-| 🔊 **Audio Feedback** | Beeps on record start/stop |
-| 💾 **Offline** | Works without internet after initial model download |
+1. [Quick start](#quick-start)
+2. [Requirements](#requirements)
+3. [Installation, step by step](#installation-step-by-step)
+4. [Grant permissions](#grant-permissions)
+5. [Using it](#using-it)
+6. [Settings](#settings)
+7. [Optional extras](#optional-extras)
+8. [Troubleshooting](#troubleshooting)
+9. [Updating and uninstalling](#updating-and-uninstalling)
+10. [Privacy](#privacy)
+11. [Development](#development)
 
 ---
 
-## How It Works
+## Quick start
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         USER WORKFLOW                                │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                      │
-│   1. Start app          2. Hold Cmd+Shift        3. Speak           │
-│   ─────────────────     ──────────────────       ─────────────      │
-│   $ python dictation.py  🔴 Recording...          "Hello world"     │
-│                                                                      │
-│   4. Release hotkey     5. Processing            6. Text appears    │
-│   ─────────────────     ─────────────────        ─────────────      │
-│   ⏹ Stop recording       🔄 Transcribing...       Hello world.|     │
-│                                                                      │
-└─────────────────────────────────────────────────────────────────────┘
+If you already have [Homebrew](https://brew.sh):
+
+```bash
+brew install python@3.13 git
+git clone https://github.com/a2ankitrai/whisper-ank.git
+cd whisper-ank
+./install.sh
+./start_dictation.sh
 ```
 
-### Technical Flow
+Then allow the permission prompts ([details](#grant-permissions)), click into any text field,
+**hold `Option+D`, speak, and release.**
 
-1. **Hotkey Detection**: `pynput` listens for the `Option+D` key combination (swallowed so it doesn't type `∂`)
-2. **Audio Capture**: `sounddevice` records from microphone at 16kHz
-3. **Transcription**: `faster-whisper` (CTranslate2) processes audio locally
-4. **Text Injection**: macOS `CGEvents` types characters into the focused app
+---
 
-The key innovation is using **CGEvents at the HID (Human Interface Device) level** — this simulates actual keyboard input at the OS level, making it work with any application without special integration.
+## Requirements
 
-The diagram above shows the default **push-to-talk** flow (hold to record, release to stop). Pass `--recording-mode toggle` to instead press the hotkey once to start and again to stop — useful if holding modifiers for a long sentence is uncomfortable. The last 10 transcriptions are kept in memory regardless of mode; press the replay hotkey (`Cmd+Shift+V` by default) to retype the most recent one into whatever window is now focused, e.g. to paste a dictated sentence into a second app after the fact.
+| | |
+|---|---|
+| **Mac** | Apple Silicon (M1 or newer) recommended. Intel Macs work but transcribe more slowly. |
+| **macOS** | 13 Ventura or newer (developed and tested on macOS 26, Apple Silicon) |
+| **Python** | 3.10 – 3.14 from **Homebrew** or **python.org** (3.10 – 3.13 on Intel Macs) |
+| **Disk** | ~300 MB for the app and its libraries, plus 150 MB – 3 GB for the speech model |
+| **Memory** | 4 GB minimum; 8 GB or more for the `medium` / `large-v3` models |
+| **Internet** | Only during installation and the first time a model is used |
 
-### Menu Bar App and Settings Window
+> **Why not the Python that comes with macOS?** Apple's built-in `python3` is version 3.9,
+> and the macOS libraries this app depends on fail to install on it. `install.sh` picks a
+> compatible Python automatically and tells you what to install if it can't find one.
 
-By default, the app launches as a **menu bar app** (`python dictation.py`), appearing as an icon in the macOS menu bar with a status indicator:
-- **🎙️ Idle** — waiting for a recording hotkey press
-- **🔴 Recording** — actively recording audio
+---
 
-Click the menu bar icon to reveal quick controls:
-- **Recording Mode** — Switch between push-to-talk and toggle mode
-- **Toggle Audio Feedback** — Enable/disable beeps on record start/stop
-- **Settings…** — Open the native settings window
+## Installation, step by step
 
-#### Settings Window
+### 1. Install Homebrew and Python
 
-Clicking **Settings…** opens a native macOS window providing full access to all configuration options:
-- **Model** — Whisper model size (tiny, base, small, medium, large-v3)
-- **Language** — Language code and multilingual/code-mixing support
-- **Translation** — Enable speech-to-English translation; set target language
-- **Grammar** — Grammar correction engine (languagetool, gramformer)
-- **Remove fillers** — Strip filler words (um, uh, like) from output
-- **Hotwords** — Custom dictionary for proper nouns and technical terms
-- **Dictionary** — "Open dictionary file…" button; see [Custom Dictionary](#custom-dictionary)
-- **Audio Feedback** — Toggle beeps on record start/stop
-- **Hotkeys** — Customize recording and replay hotkeys
-- **Recording Mode** — Push-to-talk (hold to record) or toggle (press to start/stop)
+Skip whatever you already have.
 
-Changes apply immediately — no restart needed. All settings persist to `~/.whisper_dictation/config.json` and are restored on the next run.
+```bash
+# Homebrew (https://brew.sh)
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
-#### Custom Dictionary
+# Python and git
+brew install python@3.13 git
+```
 
-Fix words Whisper keeps mis-hearing (names, brands, jargon) with a plain-text file that can grow as long as you like. It lives at `~/.whisper_dictation/dictionary.txt`, is loaded on every launch, and is kept separate from `config.json`.
+Prefer not to use Homebrew? Install Python 3.13 from
+[python.org](https://www.python.org/downloads/macos/) instead. That works too.
 
-Open it from **Settings → Dictionary → Open dictionary file…** (it's created with a short template if missing), or edit it in any editor. One `heard=correct` entry per line (commas also work); lines starting with `#` are comments:
+### 2. Download WisperAnk
+
+```bash
+git clone https://github.com/a2ankitrai/whisper-ank.git
+cd whisper-ank
+```
+
+The folder can live anywhere, but **keep it in the same place** after installing: the app
+runs its code from that folder. If you move it, run `./build_app.sh` again.
+
+### 3. Run the installer
+
+```bash
+./install.sh
+```
+
+The installer:
+
+1. checks that you're on macOS and finds a compatible Python
+2. creates a private environment in `venv/` (nothing is installed system-wide)
+3. installs the dependencies
+4. downloads the default speech model (`base`, ~150 MB)
+5. builds `WisperAnk.app` so the app has a proper name and icon in the Dock
+
+It is safe to run again at any time, for example after updating.
+
+<details>
+<summary>Prefer to do it by hand?</summary>
+
+```bash
+python3.13 -m venv venv
+./venv/bin/pip install -r requirements.txt
+./build_app.sh          # optional: Dock name and icon
+./venv/bin/python dictation.py
+```
+</details>
+
+### 4. Start it
+
+```bash
+./start_dictation.sh
+```
+
+A 🎙️ appears in the menu bar and WisperAnk shows up in the Dock. Starting it the first time
+can take a few seconds while the model loads. The terminal window can be closed afterwards.
+
+To start WisperAnk from Launchpad or Spotlight like any other app instead, run
+`./build_app.sh --install` once. That copies it into `/Applications`.
+
+---
+
+## Grant permissions
+
+macOS will ask for three permissions. All three are needed:
+
+| Permission | Why it's needed | If it's missing |
+|---|---|---|
+| **Microphone** | to hear you | recordings are silent ("No speech detected") |
+| **Input Monitoring** | to notice the `Option+D` hotkey | pressing the hotkey does nothing |
+| **Accessibility** | to type the text into other apps | transcription works but no text appears |
+
+**Who gets the permission?** macOS grants it to the app that *launched* WisperAnk:
+
+- started with `./start_dictation.sh` → your **terminal app** (Terminal, iTerm2, VS Code, …)
+- opened from Finder, Launchpad or the Dock → **WisperAnk**
+
+If a prompt didn't appear or you clicked "Don't Allow":
+
+1. Open **System Settings → Privacy & Security**.
+2. Open **Microphone**, **Input Monitoring** and **Accessibility** in turn.
+3. Switch on the right app. If it isn't listed, click **+** and add it
+   (Terminal is in `/Applications/Utilities`).
+4. Quit WisperAnk (menu bar 🎙️ → Quit) and start it again. Permissions only take effect
+   on restart.
+
+> Already switched on but still not working? Select the entry, remove it with **–**,
+> add it again, and restart WisperAnk. This happens after the app is rebuilt or Homebrew
+> upgrades Python, because macOS then treats it as a new app.
+
+---
+
+## Using it
+
+1. Click where you want the text to go.
+2. **Hold `Option+D`**. You hear a *tink* and the menu bar icon turns 🔴.
+3. Speak.
+4. **Release.** You hear a *pop*. The text is typed a moment later.
+
+| Action | Default shortcut |
+|---|---|
+| Record (push-to-talk) | hold `Option+D` |
+| Retype the last transcription | `Cmd+Shift+V` |
+| Open Settings | menu bar 🎙️ → **Settings…**, or click the Dock icon |
+| Quit | menu bar 🎙️ → **Quit**, Dock icon → **Quit**, or `./stop_dictation.sh` |
+
+**Toggle mode.** If holding keys during long sentences is tiring, choose menu bar 🎙️ →
+*Recording Mode*: press `Option+D` once to start and again to stop.
+
+**Tips for good results**
+
+- Pause briefly after pressing the hotkey, and release it just after you finish speaking.
+- Whisper adds punctuation and capitalisation from your phrasing. Speak in full sentences.
+- For names and jargon, add them to your [dictionary](#personal-dictionary).
+
+---
+
+## Settings
+
+Open **menu bar 🎙️ → Settings…**, change what you need, and press **Save**. Settings are stored
+in `~/.whisper_dictation/config.json` and apply immediately. Choosing a larger model
+downloads it on Save, which can take a while.
+
+| Setting | What it does |
+|---|---|
+| **Model size** | Speed vs. accuracy (see the table below). Default: `base` |
+| **Language** | The language you speak, or *Auto-detect*. Default: English |
+| **Multilingual** | For speech that mixes languages in one sentence (e.g. English + Hindi) |
+| **Translate to English** | Speak any language, get English text |
+| **Target language** | Translate English output into another language ([needs an extra](#optional-extras)) |
+| **Grammar engine** | Optional grammar correction ([needs an extra](#optional-extras)) |
+| **Remove fillers** | Strips "um", "uh" and similar filler words. See the [note below](#words-like-like-or-right-disappear) |
+| **Hotwords** | Comma-separated names and terms to help recognition |
+| **Dictionary** | Opens your [personal dictionary](#personal-dictionary) |
+| **Audio feedback** | Start/stop sounds |
+| **Record hotkey** | e.g. `alt+d`, `ctrl+shift`, `cmd+alt+r`. Modifiers: `cmd`, `shift`, `ctrl`, `alt` (Option) |
+| **Recording mode** | `push_to_talk` (hold) or `toggle` (press to start, press to stop) |
+| **Replay hotkey** | Retypes the last transcription. Default `cmd+shift+v` |
+
+### Choosing a model
+
+| Model | Download | Speed | Accuracy | Good for |
+|---|---|---|---|---|
+| `tiny` | 75 MB | fastest | ★★☆☆☆ | older Macs, quick notes |
+| `base` | 150 MB | fast | ★★★☆☆ | **default**, everyday use |
+| `small` | 480 MB | medium | ★★★★☆ | noticeably better accuracy |
+| `medium` | 1.5 GB | slow | ★★★★☆ | accents, mixed languages |
+| `large-v3` | 3 GB | slowest | ★★★★★ | best accuracy on fast Macs |
+
+On Apple Silicon, `small` is a good balance.
+
+### Personal dictionary
+
+Fix words Whisper keeps mishearing. Open it from **Settings → Open dictionary file…**, or edit
+`~/.whisper_dictation/dictionary.txt` in any editor. Write one `heard=correct` entry per line:
 
 ```
 # heard=correct
-kraxam=Kragzam
-craxam=Kragzam
-crag zam=Kragzam
+kubernetis=Kubernetes
+get hub=GitHub
 ```
 
-- **Replacement** — after transcription, each heard variant is replaced with your spelling. Matching ignores case and only replaces whole words (`cat=dog` won't change "concat"). Multi-word entries work.
-- **Recognition bias** — the correct spellings are also passed to Whisper as hotwords, so it gets the word right more often; the replacements catch the misses.
-- **Applying changes** — press **Save** in Settings after editing the file (no restart). A malformed line is reported in the Settings status line and nothing is applied. On a plain launch the file is read at startup.
-- **Custom location** — `--dictionary-file path/to/words.txt` uses a different file for that run (this flag also makes the run ignore `config.json`, like any other flag).
-- **Adding variants** — when you spot a new misspelling, add another line.
+Matching ignores case and only replaces whole words. The correct spellings are also passed to
+Whisper as hints. After editing, press **Save** in Settings to reload the file.
 
-Dictionary entries are no longer stored in `config.json` or edited inline in Settings.
+### Snippets
 
-#### Headless Mode
+Say a trigger phrase (or "insert" plus the trigger) to type a block of text. Add them to the
+`"snippets"` section of `~/.whisper_dictation/config.json`, then restart:
 
-To run the app without a menu bar (console-only, as in earlier versions), use the `--no-gui` flag:
-
-```bash
-python dictation.py --no-gui
+```json
+"snippets": {
+  "signature": "Best regards,\nJane Doe",
+  "address": "1 Main Street, Springfield"
+}
 ```
 
-This is useful for remote connections or environments where a menu bar app is not needed.
+### Command-line options
 
-#### CLI Flags Override Config
+Everything in Settings can also be set when starting from a terminal, e.g.
+`./start_dictation.sh --model small --recording-mode toggle`.
+Run `./venv/bin/python dictation.py --help` for the full list.
 
-By default, the app loads saved settings from `~/.whisper_dictation/config.json`. Passing any CLI flag other than `--no-gui` (e.g., `--model large-v3`, `--language de`) makes the app ignore the saved config file **entirely** for that run — it's a whole-file override, not a per-field merge. Every setting then comes from argparse defaults plus whatever flags you passed, and nothing is written back to the saved config for that run. A bare `--no-gui` alone is the one exception: it's a run-mode switch, not a config flag, so it still loads all settings from the saved config file. For example:
+> **Heads-up:** passing any option except `--no-gui` makes that run **ignore your saved
+> Settings completely**. Every other setting falls back to its default, and nothing is saved.
+> Use the Settings window for permanent changes.
 
-- `python dictation.py --model large-v3` — uses large-v3 model; **all other settings come from argparse defaults, not the saved config**, and nothing is persisted this run
-- `python dictation.py --no-gui` — headless mode; all settings come from the saved config file (bare `--no-gui` doesn't count as a config flag)
-- `python dictation.py --no-gui --model tiny` — headless mode with tiny model; all other settings come from argparse defaults (saved config ignored), nothing persisted
+Other useful flags: `--no-gui` runs in the terminal without a menu bar icon;
+`--snippets-file FILE` loads snippets from a `trigger=text` file;
+`--dictionary-file FILE` uses a different dictionary.
 
 ---
 
-## Prerequisites
+## Optional extras
 
-### System Requirements
+Each of these needs one extra install step. Do it, then select the feature in Settings.
 
-- **macOS** 10.15 (Catalina) or later
-- **Python** 3.9 or later
-- **RAM**: 4GB minimum (8GB+ recommended for larger models)
-- **Storage**: ~500MB for base model, up to 3GB for large-v3
-
-### Required Software
-
-#### 1. Homebrew (if not installed)
+**Grammar correction: LanguageTool** (rule-based, fast). Needs Java; it downloads about
+250 MB the first time it's used.
 
 ```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew install openjdk
 ```
 
-#### 2. FFmpeg (required by Whisper)
+**Grammar correction: Gramformer** (AI-based, slower, ~1 GB including PyTorch):
 
 ```bash
-brew install ffmpeg
+./venv/bin/pip install -U git+https://github.com/PrithivirajDamodaran/Gramformer.git
 ```
 
-Verify installation:
-```bash
-ffmpeg -version
-```
-
-#### 3. Python 3.9+
+**Translation from English into another language** (Argos Translate, offline). Each
+language pack (~100 MB) downloads the first time it's used.
 
 ```bash
-# Check your Python version
-python3 --version
-
-# Install if needed
-brew install python@3.11
+./venv/bin/pip install argostranslate
 ```
-
----
-
-## Installation
-
-### Step 1: Clone or Download
-
-```bash
-# If using git
-cd ~/your/preferred/directory
-git clone <repository-url> whisper-dictation
-cd whisper-dictation
-
-# Or just navigate to the directory
-cd /path/to/whisper-dictation
-```
-
-### Step 2: Create Virtual Environment
-
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
-
-### Step 3: Install Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-This installs:
-- `faster-whisper` — Optimized Whisper implementation
-- `sounddevice` — Audio recording
-- `numpy` — Audio data processing
-- `pynput` — Keyboard hotkey detection
-- `pyobjc-framework-Quartz` — macOS text injection
-- `pyobjc-framework-ApplicationServices` — Accessibility permission checks
-- `pyobjc-framework-Cocoa` — Frontmost app lookup for diagnostics
-
-### Step 4: Grant Permissions
-
-#### Accessibility Permission (Required)
-
-The app needs accessibility access to type into other applications.
-
-1. Open **System Preferences** (or **System Settings** on Ventura+)
-2. Go to **Security & Privacy** → **Privacy** → **Accessibility**
-3. Click the lock 🔒 to make changes
-4. Click **+** and add your Terminal app:
-   - `/Applications/Utilities/Terminal.app` for Terminal
-   - `/Applications/iTerm.app` for iTerm2
-   - `/Applications/Visual Studio Code.app` for VS Code integrated terminal
-
-> **Note**: If you run the script from a different terminal, add that terminal app.
-
-#### Microphone Permission
-
-Granted automatically on first run — just click "Allow" when prompted.
-
-### Step 5: First Run (Downloads Model)
-
-```bash
-python dictation.py
-```
-
-On first run, the app downloads the Whisper model (~150MB for `base`). This only happens once.
-
----
-
-## Usage
-
-### Basic Usage
-
-```bash
-# Activate virtual environment
-source venv/bin/activate
-
-# Run with default settings (base model, auto-detect language)
-python dictation.py
-```
-
-### Controls
-
-| Action | Key Combination | Description |
-|--------|-----------------|-------------|
-| **Start Recording** | Hold `Cmd + Shift` | Microphone activates, recording begins |
-| **Stop & Transcribe** | Release keys | Audio is processed and text is typed |
-| **Quit** | `Ctrl+C` (terminal) or menu bar → Quit, or `wdstop` | Exits the application |
-
-### Workflow Example
-
-1. **Open any application** (VS Code, Slack, Notes, Terminal, etc.)
-2. **Click where you want to type** (ensure cursor is focused)
-3. **Run the dictation app** in a terminal
-4. **Hold Cmd+Shift** and speak clearly
-5. **Release** — your words appear at the cursor!
-
-### Quick Start Script
-
-Create an alias for convenience:
-
-```bash
-# Add to ~/.zshrc or ~/.bash_profile
-alias dictate="cd ~/path/to/whisper-dictation && source venv/bin/activate && python dictation.py"
-```
-
-Then just run:
-```bash
-dictate
-```
-
----
-
-## Configuration Options
-
-### Command-Line Arguments
-
-```bash
-python dictation.py [OPTIONS]
-```
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `--model`, `-m` | `base` | Whisper model size (see [Models](#whisper-models)) |
-| `--language`, `-l` | `en` | Language code (e.g., `en`, `de`, `fr`, `es`) |
-| `--grammar`, `-g` | none | Grammar engine: `languagetool` or `gramformer` |
-| `--translate`, `-t` | off | Translate speech to English (any language → English) |
-| `--target-language`, `-T` | none | Translate output to target language (e.g., `nl` for Dutch) |
-| `--multilingual`, `-M` | off | Enable code-mixing (e.g., English+Hindi+Dutch) |
-| `--keep-fillers` | off | Keep filler words (um, uh, like) in output |
-| `--hotwords`, `-H` | none | Comma-separated list of proper nouns/jargon |
-| `--snippets-file` | none | Path to snippets file (see below) |
-| `--no-audio-feedback` | off | Disable beeps on record start/stop |
-| `--hotkey` | `alt+d` | Custom hotkey: modifiers only (e.g., `ctrl+shift`) or modifiers plus a letter/digit (e.g., `alt+d`). Modifiers: `cmd`, `shift`, `ctrl`, `alt` |
-| `--recording-mode` | `push_to_talk` | `push_to_talk` (hold to record) or `toggle` (press once to start, press again to stop) |
-| `--replay-hotkey` | `cmd+shift+v` | Hotkey that retypes the most recent transcription (last 10 are kept in memory) |
-| `--no-gui` | off | Run headless — console only, no menu bar app |
-
-### Examples
-
-```bash
-# Basic dictation
-python dictation.py
-
-# With AI-powered grammar correction
-python dictation.py --grammar gramformer
-
-# Code-mixing mode (English + Hindi + Dutch in same sentence)
-python dictation.py --multilingual --model medium
-
-# Translate German speech to English
-python dictation.py --language de --translate
-
-# Speak English, output Dutch (for communication)
-python dictation.py --target-language nl
-
-# Custom dictionary for technical terms
-python dictation.py --hotwords "OpenAI,Whisper,GitHub,Kubernetes"
-
-# Custom hotkey
-python dictation.py --hotkey ctrl+shift
-
-# Toggle mode: press once to start, press again to stop (no holding needed)
-python dictation.py --recording-mode toggle
-
-# Retype the last transcription elsewhere with a different hotkey
-python dictation.py --replay-hotkey ctrl+alt+r
-
-# Maximum accuracy
-python dictation.py --model large-v3 --grammar gramformer
-```
-
-### Snippets File
-
-Create voice-triggered text shortcuts. File format (one per line):
-
-```
-# snippets.txt
-signature=Best regards,\nJohn Doe
-address=123 Main Street, San Francisco, CA
-meeting=Let's schedule a meeting to discuss this further.
-```
-
-Usage:
-```bash
-python dictation.py --snippets-file snippets.txt
-```
-
-Then say "signature" or "insert signature" to expand.
-
-### Grammar Correction Engines
-
-| Engine | Type | Speed | Quality | Install |
-|--------|------|-------|---------|---------|
-| `languagetool` | Rule-based | Fast | Good | Included |
-| `gramformer` | AI/Transformer | Slower | Better | `pip install -U git+https://github.com/PrithivirajDamodaran/Gramformer.git` |
-
-### Translation
-
-**Whisper Translation** (`--translate`): Converts speech in any language to English text. Built into Whisper, highly accurate.
-
-**Argos Translation** (`--target-language`): Converts English output to another language. Requires:
-```bash
-pip install argostranslate
-```
-First use auto-downloads the language pack (~100MB per language pair).
-
-### Language Codes
-
-Common language codes:
-
-| Language | Code | Language | Code |
-|----------|------|----------|------|
-| English | `en` | German | `de` |
-| Spanish | `es` | French | `fr` |
-| Italian | `it` | Portuguese | `pt` |
-| Chinese | `zh` | Japanese | `ja` |
-| Korean | `ko` | Russian | `ru` |
-| Dutch | `nl` | Polish | `pl` |
-| Hindi | `hi` | Arabic | `ar` |
-
-For a complete list, see [Whisper language codes](https://github.com/openai/whisper#available-models-and-languages).
-
----
-
-## Whisper Models
-
-### Model Comparison
-
-| Model | Parameters | Download Size | RAM Usage | Speed | Accuracy | Best For |
-|-------|------------|---------------|-----------|-------|----------|----------|
-| `tiny` | 39M | ~75MB | ~1GB | ⚡⚡⚡⚡ | ★★☆☆☆ | Quick tests |
-| `base` | 74M | ~150MB | ~1GB | ⚡⚡⚡ | ★★★☆☆ | Daily use |
-| `small` | 244M | ~500MB | ~2GB | ⚡⚡ | ★★★★☆ | Better accuracy |
-| `medium` | 769M | ~1.5GB | ~5GB | ⚡ | ★★★★☆ | High accuracy |
-| `large-v3` | 1550M | ~3GB | ~10GB | 🐢 | ★★★★★ | Maximum accuracy |
-
-### Recommendations
-
-- **Casual use / Older Macs**: `tiny` or `base`
-- **Daily productivity**: `base` or `small`
-- **Important documents**: `small` or `medium`
-- **Professional/Legal**: `large-v3`
-
-### Apple Silicon Note
-
-On M1/M2/M3 Macs, Faster-Whisper uses optimized CPU inference. Performance is excellent even with the `small` model.
 
 ---
 
 ## Troubleshooting
 
-### Common Issues
+**First step for almost everything:** look at the log.
 
-#### "Hotkey stops working / only triggers sometimes"
-
-**Root cause**: opening and closing a CoreAudio input stream for every
-dictation can deadlock inside PortAudio (`sounddevice.abort()` never returns).
-That wedged the recording thread, so later hotkey presses produced no beep, no
-microphone and no transcription until the app was restarted. Slow work inside
-the keyboard callback made it worse: macOS silently disables an event tap whose
-callback is too slow (`kCGEventTapDisabledByTimeout`).
-
-**Fix**: Already handled by the app:
-- The microphone stream is opened **once** and kept open; starting/stopping a
-  recording is just a flag flip, so PortAudio teardown can never wedge it.
-  (Side effect: the macOS microphone indicator stays on while the app runs.)
-- Keyboard callbacks only update state and enqueue work, so they always return
-  instantly; beeps are fire-and-forget and transcription runs on its own thread.
-- A watchdog re-enables the event tap if macOS disables it, restarts the
-  listener if it dies, and re-syncs modifier state with the hardware so a
-  missed key release cannot wedge the app.
-
-**If it still misbehaves**, the app is now debuggable instead of silent:
 ```bash
-tail -f dictation.log                 # look for "Event tap was disabled",
-                                      # "Missed key release", "stuck for Ns"
-kill -USR1 $(cat dictation.pid)       # dump every thread's stack to the log
+tail -f dictation.log
 ```
 
-#### "Recording started but no text appears"
+#### Pressing the hotkey does nothing
+- **Input Monitoring** permission is missing or stale. The log shows
+  *"No keyboard events received"*. Fix it as described under [Grant permissions](#grant-permissions)
+  (remove the entry, add it again, restart).
+- **Secure Input is on.** While a password field is focused, or an app such as a password
+  manager or iTerm2's *Secure Keyboard Entry* holds Secure Input, macOS blocks all hotkey apps.
+  Leave the password field or quit that app. If it stays stuck, lock and unlock the screen.
+- `Option+D` typed `∂`: the hotkey wasn't recognised. See the two points above.
 
-**Root cause**: macOS silently drops every synthetic keystroke
-(`CGEventPost`) when the calling process lacks Accessibility permission, or
-when system-wide **Secure Keyboard Entry** is active — no exception is
-raised, so transcription and processing appear to work fine while nothing
-ever gets typed.
+#### Recording works, but no text appears
+- **Accessibility** permission is missing. The log says so. Grant it and restart.
+- Make sure a text field had focus when you released the hotkey.
 
-**Fix**: The app now checks both automatically:
-- On startup, it requests Accessibility access via the native macOS prompt
-  if it isn't already granted, and prints instructions if you dismiss it.
-- Before every typed line, it re-checks and warns (naming the frontmost app)
-  if permission was revoked or Secure Keyboard Entry got turned on mid-session.
+#### "No speech detected" or the text is empty
+- **Microphone** permission is missing, or the wrong input device is selected. Check
+  **System Settings → Sound → Input**. The macOS microphone indicator stays on while
+  WisperAnk runs; that's expected.
 
-**If it still doesn't type**:
-1. Go to **System Settings** → **Privacy & Security** → **Accessibility**
-2. Ensure your terminal app is in the list and enabled
-3. Remove and re-add if necessary, then restart the terminal and try again
-4. If a "⚠️ Secure Keyboard Entry is active" warning appears, disable it —
-   check the frontmost app named in the warning (e.g. iTerm2 has a
-   **Secure Keyboard Entry** toggle in its main menu; some password managers
-   enable it too and can leave it stuck on)
+#### Words like "like" or "right" disappear
+*Remove fillers* currently also strips words that are sometimes meaningful ("like", "right",
+"well", "actually", "basically", "literally", "kind of", "sort of", "I mean", "you know",
+"you see").
+If that bothers you, turn off **Remove fillers** in Settings.
 
-#### "No audio being recorded"
+#### `Cmd+Shift+V` types my last dictation
+That's the replay hotkey. Many apps use the same shortcut for "paste without formatting".
+Pick a different **Replay hotkey** in Settings (e.g. `ctrl+alt+v`).
 
-**Cause**: Microphone permission denied or wrong input device.
+#### It stopped working after `brew upgrade`
+Run `./stop_dictation.sh` and `./start_dictation.sh`. The start script notices the change and
+rebuilds the app. Then re-grant the permissions (remove and re-add the entries).
 
-**Fix**:
-1. Go to **System Settings** → **Privacy & Security** → **Microphone**
-2. Ensure your terminal app has permission
-3. Check your default microphone in **System Settings** → **Sound** → **Input**
+#### `install.sh` says no compatible Python was found
+Run `brew install python@3.13`, then `./install.sh` again. Python from pyenv, conda or uv
+also works, but then the Dock app can't be built; run it with
+`./venv/bin/python dictation.py` instead.
 
-#### "Model download fails"
+#### Installation fails while building `pyobjc-core`
+The environment was created with Apple's Python 3.9. Delete it with `rm -rf venv` and run
+`./install.sh`.
 
-**Cause**: Network issues or disk space.
+#### Transcription is slow
+Choose a smaller model in Settings. Make sure the terminal isn't running under Rosetta:
+`uname -m` should print `arm64` on Apple Silicon.
 
-**Fix**:
+#### Model download fails
+Check your internet connection and free disk space, then clear the partial download and
+restart:
 ```bash
-# Clear cache and retry
-rm -rf ~/.cache/huggingface/hub/models--*whisper*
-python dictation.py
+rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*
 ```
 
-#### "ffmpeg not found"
-
-**Fix**:
+#### The app is frozen
+Get a stack dump of every thread into the log, then restart:
 ```bash
-brew install ffmpeg
+kill -USR1 $(cat dictation.pid)
+./stop_dictation.sh && ./start_dictation.sh
 ```
 
-#### "No module named 'Quartz'"
-
-**Cause**: PyObjC not installed correctly.
-
-**Fix**:
-```bash
-pip uninstall pyobjc-framework-Quartz pyobjc-core
-pip install pyobjc-framework-Quartz
-```
-
-#### "Transcription is slow"
-
-**Fix**: Use a smaller model:
-```bash
-python dictation.py --model tiny
-```
-
-Or on Apple Silicon, ensure you're using the native Python (not Rosetta):
-```bash
-arch -arm64 python dictation.py
-```
-
-### Debug Mode
-
-For verbose output, modify the script or check the console output for errors.
-
-### Getting Help
-
-Check the application output in the terminal for error messages. Most issues are related to:
-1. Missing permissions (Accessibility/Microphone)
-2. Missing ffmpeg
-3. Model download issues
+Still stuck? [Open an issue](https://github.com/a2ankitrai/whisper-ank/issues) and include
+the last 50 lines of `dictation.log`.
 
 ---
 
-## Testing
+## Updating and uninstalling
 
-The project includes a comprehensive test suite with 67% code coverage.
-
-### Running Tests
+**Update**
 
 ```bash
-# Activate virtual environment
-source venv/bin/activate
-
-# Run all tests
-pytest
-
-# Run with coverage report
-pytest --cov=whisper_dictation --cov-report=term-missing
-
-# Run specific test file
-pytest tests/test_audio_recorder.py
-
-# Run with verbose output
-pytest -v
+./stop_dictation.sh
+git pull
+./install.sh
+./start_dictation.sh
 ```
 
-### Test Structure
-
-```
-tests/
-├── __init__.py
-├── test_audio_feedback.py    # 14 tests - Audio beeps
-├── test_audio_recorder.py    # 21 tests - Audio capture
-├── test_config.py            # 31 tests - Configuration
-├── test_dictation_app.py     # 30 tests - App orchestration
-├── test_grammar_corrector.py # 11 tests - Grammar correction
-├── test_integration.py       # 9 tests  - End-to-end flows
-├── test_text_processors.py   # 25 tests - Filler removal, snippets
-├── test_text_typer.py        # 12 tests - CGEvents typing
-├── test_transcriber.py       # 20 tests - Whisper integration
-└── test_translator.py        # 9 tests  - Argos translation
-```
-
-### Coverage Summary
-
-```
-Name                                     Stmts   Miss  Cover
---------------------------------------------------------------
-whisper_dictation/__init__.py                0      0   100%
-whisper_dictation/__main__.py                3      3     0%
-whisper_dictation/audio_feedback.py         22      0   100%
-whisper_dictation/audio_recorder.py         79     11    86%
-whisper_dictation/cli.py                    40     40     0%
-whisper_dictation/config.py                 51      3    94%
-whisper_dictation/dictation_app.py         273    123    55%
-whisper_dictation/grammar_corrector.py      74     19    74%
-whisper_dictation/keyboard.py               30      7    77%
-whisper_dictation/text_processors.py        33      1    97%
-whisper_dictation/text_typer.py             22      0   100%
-whisper_dictation/transcriber.py            19      0   100%
-whisper_dictation/translator.py             81     32    60%
---------------------------------------------------------------
-TOTAL                                       727    239    67%
-```
-
-`cli.py` and `dictation_app.run()`'s permission-error branches are mostly
-exercised manually (they need real hotkey/Accessibility state), which is why
-their coverage is lower than the well-isolated logic modules.
-
----
-
-## Architecture
-
-### Component Diagram
-
-```
-┌──────────────────────────────────────────────────────────────────────────┐
-│                           DictationApp                                    │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │
-│  │AudioRecorder │  │ Transcriber  │  │  Processors  │  │  TextTyper   │  │
-│  │              │  │              │  │              │  │              │  │
-│  │ - sounddevice│  │ - whisper    │  │ - Filler     │  │ - Quartz     │  │
-│  │ - numpy      │  │ - translate  │  │ - Snippets   │  │ - CGEvents   │  │
-│  │ - 16kHz mono │  │ - multilang  │  │ - Grammar    │  │ - HID level  │  │
-│  │              │  │ - hotwords   │  │ - Translate  │  │              │  │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘  │
-│         │                 │                 │                 │          │
-│         └─────────────────┴─────────────────┴─────────────────┘          │
-│                                    │                                      │
-│   ┌──────────────┐    ┌───────────┴───────────┐    ┌──────────────┐      │
-│   │AudioFeedback │    │   pynput Listener     │    │DictationConfig│      │
-│   │  - beeps     │    │   (configurable key)  │    │  - settings   │      │
-│   └──────────────┘    └───────────────────────┘    └──────────────┘      │
-└──────────────────────────────────────────────────────────────────────────┘
-```
-
-### Class Overview
-
-| Class | Responsibility |
-|-------|----------------|
-| `DictationConfig` | Configuration dataclass with all settings |
-| `AudioRecorder` | Manages microphone input via sounddevice |
-| `Transcriber` | Whisper transcription with translation/multilingual support |
-| `FillerRemover` | Removes "um", "uh", "like" etc. from text |
-| `SnippetExpander` | Expands voice triggers to preset text |
-| `LanguageToolCorrector` | Rule-based grammar correction |
-| `GramformerCorrector` | AI-based grammar correction (T5 transformer) |
-| `ArgosTranslator` | Offline translation (English → target language) |
-| `AudioFeedback` | Plays beeps on record start/stop |
-| `TextTyper` | Injects text into focused app via macOS CGEvents |
-| `DictationApp` | Orchestrates workflow; builds processing pipeline |
-
-### Processing Pipeline
-
-```
-Audio → Transcriber → FillerRemover → SnippetExpander → GrammarCorrector → Translator → TextTyper
-```
-
-### Key Technical Decisions
-
-1. **Faster-Whisper over OpenAI Whisper**: 4x faster with CTranslate2 optimization
-2. **CGEvents over AppleScript**: Works at HID level, universal app support
-3. **Push-to-talk over VAD**: More reliable, no false triggers
-4. **Pipeline architecture**: Modular text processors, easy to extend
-5. **Lazy loading**: Grammar/translation models only load on first use
-6. **Config-driven**: All settings via `DictationConfig` dataclass
-
----
-
-## Limitations
-
-### Current Limitations
-
-- **macOS only** — Uses macOS-specific APIs (Quartz/CGEvents)
-- **No GUI** — Command-line interface only
-- **Gramformer install** — Requires manual pip install from GitHub
-- **Translation direction** — Whisper only translates TO English; Argos needed for other directions
-
-### Planned Features
-
-- [ ] Menu bar app with status indicator
-- [ ] Cross-platform support (Linux, Windows)
-- [ ] Clipboard mode (copy instead of type)
-- [ ] Voice activity detection option
-- [ ] Real-time streaming transcription
-
----
-
-## Contributing
-
-### Development Setup
+**Uninstall**
 
 ```bash
-# Clone and setup
-git clone <repository>
-cd whisper-dictation
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-pip install pytest pytest-cov
-
-# Run tests
-pytest --cov=whisper_dictation
+./stop_dictation.sh
+rm -rf /Applications/WisperAnk.app                          # if you used --install
+rm -rf ~/.whisper_dictation                                 # settings and dictionary
+rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*   # speech models
+cd .. && rm -rf whisper-ank                                 # the app itself
 ```
 
-### Project Structure
-
-```
-whisper-dictation/
-├── dictation.py                    # Thin backward-compatible entry point
-├── whisper_dictation/              # Main application package
-│   ├── __init__.py
-│   ├── __main__.py                 # Enables `python -m whisper_dictation`
-│   ├── cli.py                      # Argument parsing + main()
-│   ├── config.py                   # DictationConfig
-│   ├── audio_recorder.py           # AudioRecorder
-│   ├── transcriber.py              # Transcriber (Faster-Whisper)
-│   ├── text_processors.py          # TextProcessor, FillerRemover, SnippetExpander
-│   ├── grammar_corrector.py        # LanguageToolCorrector, GramformerCorrector
-│   ├── translator.py               # Translator, ArgosTranslator
-│   ├── audio_feedback.py           # AudioFeedback
-│   ├── text_typer.py               # TextTyper (CGEvents)
-│   ├── keyboard.py                 # Modifier tracking, resilient listener
-│   └── dictation_app.py            # DictationApp orchestration
-├── requirements.txt    # Python dependencies
-├── README.md          # This file
-├── pytest.ini         # Test configuration
-├── tests/             # Test suite (one file per module above)
-│   ├── __init__.py
-│   ├── test_audio_recorder.py
-│   ├── test_transcriber.py
-│   ├── test_text_typer.py
-│   ├── test_dictation_app.py
-│   └── test_integration.py
-└── venv/              # Virtual environment (not in git)
-```
-
-`dictation.py` and `start_dictation.sh`/`stop_dictation.sh` are unchanged — they still work exactly as before. You can also run the app directly as a package with `python -m whisper_dictation`.
+Then remove WisperAnk (or your terminal) from the Microphone, Input Monitoring and
+Accessibility lists in **System Settings → Privacy & Security**.
 
 ---
+
+## Privacy
+
+- Audio is recorded only while the hotkey is active. It is transcribed on your Mac and
+  then deleted.
+- WisperAnk only connects to the internet to download speech models (from Hugging Face), and,
+  if you enable them, LanguageTool or Argos language packs.
+- Your last 10 transcriptions are kept in memory for the replay hotkey and are gone when
+  you quit. Transcriptions are also written to `dictation.log` in the app folder. Delete
+  that file whenever you like.
+
+---
+
+## Development
+
+```bash
+./install.sh --skip-model
+./venv/bin/python -m pytest                       # run the test suite
+./venv/bin/python -m pytest --cov=whisper_dictation
+./venv/bin/python dictation.py --no-gui           # run in the foreground with console output
+```
+
+How it works: `pynput` watches for the hotkey → `sounddevice` records 16 kHz audio →
+`faster-whisper` transcribes it → text processors (dictionary, filler removal, snippets,
+grammar, translation) clean it up → macOS `CGEvent`s type it into the focused app.
+The menu bar app uses `rumps` and the Settings window uses AppKit via PyObjC.
+
+```
+whisper_dictation/
+├── cli.py               command-line entry point
+├── dictation_app.py     hotkey handling, recording, processing pipeline
+├── menu_bar_app.py      menu bar icon and menu
+├── settings_window.py   native Settings window (settings_form.py: its validation)
+├── config.py            settings model; config_store.py saves it as JSON
+├── keyboard.py          hotkey matching and a self-healing keyboard listener
+├── audio_recorder.py    microphone capture
+├── transcriber.py       faster-whisper wrapper
+├── text_processors.py   dictionary, filler removal, snippets
+├── grammar_corrector.py LanguageTool / Gramformer
+├── translator.py        Argos Translate
+├── text_typer.py        types text via CGEvents
+└── app_identity.py      Dock name, icon and menu
+```
+
+Contributions are welcome. Please run the tests before opening a pull request.
 
 ## License
 
-MIT License — See LICENSE file for details.
+[MIT](LICENSE)
 
----
+## Acknowledgements
 
-## Acknowledgments
-
-- [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper) — Fast Whisper implementation
-- [OpenAI Whisper](https://github.com/openai/whisper) — Original speech recognition model
-- [pynput](https://github.com/moses-palmer/pynput) — Keyboard monitoring
-- [sounddevice](https://github.com/spatialaudio/python-sounddevice) — Audio I/O
-
----
-
-<p align="center">
-  Made with ❤️ by Ankit & copilot.
-</p>
+[OpenAI Whisper](https://github.com/openai/whisper) ·
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) ·
+[pynput](https://github.com/moses-palmer/pynput) ·
+[sounddevice](https://github.com/spatialaudio/python-sounddevice) ·
+[rumps](https://github.com/jaredks/rumps)

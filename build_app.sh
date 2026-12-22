@@ -12,8 +12,23 @@ cd "$(dirname "$0")"
 REPO="$PWD"
 
 APP=WisperAnk.app
-PY_DIR="$(dirname "$(./venv/bin/python -c 'import sys; print(sys._base_executable)')")"
-REAL_PY="$PY_DIR/../Resources/Python.app/Contents/MacOS/Python"
+
+if [ ! -x venv/bin/python ]; then
+    echo "❌ No virtualenv at venv/. Run ./install.sh first." >&2
+    exit 1
+fi
+
+# A "framework" Python (Homebrew or python.org) ships a Python.app whose
+# binary we copy into the bundle. pyenv, uv, conda and Apple's Command Line
+# Tools Python don't have one.
+REAL_PY="$(./venv/bin/python -c 'import sys; print(sys.base_prefix)')/Resources/Python.app/Contents/MacOS/Python"
+if [ ! -x "$REAL_PY" ]; then
+    echo "❌ venv/ was not created from a Homebrew or python.org Python, so the" >&2
+    echo "   WisperAnk app can't be built. You can still run it directly with:" >&2
+    echo "     ./venv/bin/python dictation.py" >&2
+    echo "   or recreate the venv with Homebrew Python (see README → Installation)." >&2
+    exit 1
+fi
 SITE_PACKAGES="$(./venv/bin/python -c 'import site; print(site.getsitepackages()[0])')"
 
 rm -rf "$APP"
