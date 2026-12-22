@@ -1,6 +1,10 @@
 # Core dependencies
 # faster-whisper >=1.1 is required for the `multilingual` transcribe option.
 faster-whisper>=1.1.0
+# PyAV 19 removed av.open(metadata_errors=...), which faster-whisper (<=1.2.1)
+# still passes when it decodes audio: every transcription fails with
+# "open() got an unexpected keyword argument 'metadata_errors'".
+av<19
 sounddevice
 numpy
 pynput
