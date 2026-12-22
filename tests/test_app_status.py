@@ -152,6 +152,18 @@ class TestPermissionWatch:
         app._check_permissions(force=True)  # conftest: everything granted now
         app.listener.stop.assert_called_once()
 
+    def test_listener_restarts_when_accessibility_is_granted(self, app):
+        app.listener = MagicMock()
+        app.permissions = {"microphone": True, "input_monitoring": True, "accessibility": False}
+        app._check_permissions(force=True)
+        app.listener.stop.assert_called_once()
+
+    def test_listener_left_alone_when_nothing_changes(self, app):
+        app.listener = MagicMock()
+        app.permissions = {"microphone": True, "input_monitoring": True, "accessibility": True}
+        app._check_permissions(force=True)
+        app.listener.stop.assert_not_called()
+
     def test_checks_are_throttled(self, app):
         app._check_permissions(force=True)
         with patch("whisper_dictation.permissions.check_all") as check:

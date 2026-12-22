@@ -509,8 +509,12 @@ class DictationApp:
         if self._no_events_warned_at is not None and now - self._no_events_warned_at < 30:
             return
 
-        self._no_events_warned_at = now
         if permissions.running_as_app():
+            # The app checks its own permissions reliably, so with all of them
+            # granted, silence just means nobody has typed yet.
+            if not self.missing_permissions():
+                return
+            self._no_events_warned_at = now
             print(
                 f"⚠️  No keyboard events received in {since_start:.0f}s, so the "
                 "hotkey can't work: WisperAnk is missing Input Monitoring or "
@@ -520,6 +524,7 @@ class DictationApp:
                 file=sys.stderr,
             )
             return
+        self._no_events_warned_at = now
         print(
             f"⚠️  No keyboard events received in {since_start:.0f}s — the hotkey "
             "will not work. This usually means Input Monitoring (not just "
@@ -638,18 +643,23 @@ class DictationApp:
     def _check_permissions(self, force: bool = False) -> None:
         """Refresh self.permissions (at most every 2s unless forced).
 
-        A tap created before Input Monitoring was granted never receives
-        events, so when it gets granted the listener is restarted.
+        A keyboard tap created before Input Monitoring and Accessibility were
+        both granted never receives events, so when either gets granted the
+        listener is restarted.
         """
         now = time.monotonic()
         if not force and now - self._permissions_checked_at < 2:
             return
         self._permissions_checked_at = now
-        before = self.permissions.get(permissions.INPUT_MONITORING)
+        before = dict(self.permissions)
         self.permissions = permissions.check_all()
-        after = self.permissions.get(permissions.INPUT_MONITORING)
-        if before is False and after and self.listener is not None:
-            print("✅ Input Monitoring granted, restarting the keyboard listener")
+        newly_granted = [
+            key
+            for key in (permissions.INPUT_MONITORING, permissions.ACCESSIBILITY)
+            if key in before and not before[key] and self.permissions.get(key)
+        ]
+        if newly_granted and self.listener is not None:
+            print("✅ Permission granted, restarting the keyboard listener")
             try:
                 self.listener.stop()
             except Exception:
