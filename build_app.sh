@@ -53,58 +53,50 @@ if [ ! -x venv/bin/python ]; then
     exit 1
 fi
 
-# A "framework" Python (Homebrew or python.org) ships a Python.app whose
-# binary we copy into the bundle. pyenv, uv, conda and Apple's Command Line
-# Tools Python don't have one.
-REAL_PY="$(./venv/bin/python -c 'import sys; print(sys.base_prefix)')/Resources/Python.app/Contents/MacOS/Python"
-if [ ! -x "$REAL_PY" ]; then
+# A "framework" Python (Homebrew or python.org) ships Python as a shared
+# library the app can load. pyenv, uv, conda and Apple's Command Line Tools
+# Python don't.
+LIBPYTHON="$(./venv/bin/python -c 'import sys; print(sys.base_prefix)')/Python"
+if [ ! -f "$LIBPYTHON" ]; then
     echo "❌ venv/ was not created from a Homebrew or python.org Python, so the" >&2
     echo "   WisperAnk app can't be built. You can still run it directly with:" >&2
     echo "     ./venv/bin/python dictation.py" >&2
     echo "   or recreate the venv with Homebrew Python (see README → Installation)." >&2
     exit 1
 fi
+# Homebrew's versioned folder (Cellar/python@3.14/3.14.7/...) disappears on
+# `brew upgrade`; its opt/ link doesn't. Using it means Python patch updates
+# neither break the app nor change it (which would reset its permissions).
+case "$LIBPYTHON" in
+    */Cellar/*)
+        STABLE="$(echo "$LIBPYTHON" | sed -E 's#/Cellar/([^/]+)/[^/]+/#/opt/\1/#')"
+        [ -f "$STABLE" ] && LIBPYTHON="$STABLE"
+        ;;
+esac
 SITE_PACKAGES="$(./venv/bin/python -c 'import site; print(site.getsitepackages()[0])')"
+
+if ! command -v cc >/dev/null 2>&1 || ! xcode-select -p >/dev/null 2>&1; then
+    echo "❌ Building the app needs Apple's command line developer tools." >&2
+    echo "   Install them with:  xcode-select --install   then run this again." >&2
+    exit 1
+fi
 
 BUILD="$(mktemp -d)/WisperAnk.app"
 trap 'rm -rf "$(dirname "$BUILD")"' EXIT
 mkdir -p "$BUILD/Contents/MacOS" "$BUILD/Contents/Resources"
-cp "$REAL_PY" "$BUILD/Contents/MacOS/python-real"
 
-# Homebrew links Python.app against a versioned folder (Cellar/python@3.14/
-# 3.14.7/...) that `brew upgrade` deletes. Point it at Homebrew's stable
-# opt/ link instead, so Python patch updates neither break the app nor
-# change it (which would make macOS forget its permissions).
-LIB="$(otool -L "$BUILD/Contents/MacOS/python-real" | awk '/Python.framework/ {print $1; exit}')"
-case "$LIB" in
-    */Cellar/*)
-        STABLE="$(echo "$LIB" | sed -E 's#/Cellar/([^/]+)/[^/]+/#/opt/\1/#')"
-        if [ -e "$STABLE" ] && command -v install_name_tool >/dev/null 2>&1; then
-            install_name_tool -change "$LIB" "$STABLE" "$BUILD/Contents/MacOS/python-real" 2>/dev/null
-            codesign --force --sign - "$BUILD/Contents/MacOS/python-real" >/dev/null 2>&1
-        fi
-        ;;
-esac
-
-# Launcher: the bundle's main executable. exec keeps the process inside the
-# bundle, so macOS names it (and its permissions) after the bundle.
-cat > "$BUILD/Contents/MacOS/WisperAnk" <<LAUNCH
-#!/bin/bash
-cd "$REPO" || exit 1
-# Keep the log from growing forever: start a new one past 5 MB.
-if [ -f dictation.log ] && [ "\$(stat -f%z dictation.log)" -gt 5000000 ]; then
-    mv -f dictation.log dictation.log.1
-fi
-export PYTHONPATH="$SITE_PACKAGES:$REPO"
-PY="\$(dirname "\$0")/python-real"
-if ! "\$PY" -c "" 2>/dev/null; then
-    echo "❌ \$(date): WisperAnk's Python was removed or updated; run the installer again." >> dictation.log
-    osascript -e 'display alert "WisperAnk needs a quick repair" message "The Python it uses was updated or removed. Run the WisperAnk install command again (see the README) to fix it."' >/dev/null 2>&1
-    exit 1
-fi
-exec "\$PY" -u dictation.py "\$@" >> dictation.log 2>&1
-LAUNCH
-chmod +x "$BUILD/Contents/MacOS/WisperAnk"
+# Main executable: a small launcher that runs Python inside its own process,
+# so the permissions you grant "WisperAnk" belong to the code that uses them
+# (see macos/launcher.c).
+HEADER_DIR="$(dirname "$BUILD")/include"
+mkdir "$HEADER_DIR"
+./venv/bin/python - "$REPO" "$SITE_PACKAGES" "$LIBPYTHON" > "$HEADER_DIR/wisperank_paths.h" <<'HEADER'
+import json, sys
+for name, value in zip(("REPO", "SITE_PACKAGES", "LIBPYTHON"), sys.argv[1:]):
+    print(f"#define {name} {json.dumps(value, ensure_ascii=False)}")
+HEADER
+cc -O2 -Wall -Werror -mmacosx-version-min=13.0 -I "$HEADER_DIR" \
+    -o "$BUILD/Contents/MacOS/WisperAnk" macos/launcher.c
 
 # Icon: render the same emoji the Dock uses into an .icns.
 ICONSET="$(dirname "$BUILD")/WisperAnk.iconset"

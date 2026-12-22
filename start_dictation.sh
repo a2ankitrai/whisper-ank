@@ -20,7 +20,7 @@ fi
 running_pid() {
     local pid
     pid="$(cat "$PID_FILE" 2>/dev/null)" || return 1
-    [ -n "$pid" ] && ps -p "$pid" -o command= 2>/dev/null | grep -q "dictation.py" && echo "$pid"
+    [ -n "$pid" ] && ps -p "$pid" -o command= 2>/dev/null | grep -qE "dictation.py|MacOS/WisperAnk" && echo "$pid"
 }
 
 if pid="$(running_pid)"; then

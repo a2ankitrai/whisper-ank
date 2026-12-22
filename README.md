@@ -57,6 +57,7 @@ You can run the same line again at any time: it updates WisperAnk and repairs th
 | **Mac** | Apple Silicon (M1 or newer) recommended. Intel Macs work but transcribe more slowly. |
 | **macOS** | 13 Ventura or newer |
 | **Homebrew** | Recommended: the installer uses it to install Python. Get it from [brew.sh](https://brew.sh). |
+| **Apple developer tools** | Used to build the WisperAnk app. Homebrew already installs them; otherwise the installer opens Apple's installer for you. |
 | **Disk** | ~300 MB, plus 150 MB – 3 GB for the speech model you choose |
 | **Memory** | 4 GB minimum; 8 GB or more for the `medium` / `large-v3` models |
 | **Internet** | Only during installation and the first time a model is used |

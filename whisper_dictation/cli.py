@@ -91,7 +91,7 @@ def _running_pid() -> int | None:
     command = subprocess.run(
         ["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True
     ).stdout
-    return pid if "dictation.py" in command or "whisper_dictation" in command else None
+    return pid if any(s in command for s in ("dictation.py", "whisper_dictation", "MacOS/WisperAnk")) else None
 
 
 def release_pid_file() -> None:

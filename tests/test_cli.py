@@ -114,3 +114,23 @@ class TestSingleInstance:
         assert cli._running_pid() is None
         pid_file.write_text("not a pid")
         assert cli._running_pid() is None
+
+    def test_recognises_app_and_ignores_unrelated_process(self, tmp_path, monkeypatch):
+        import subprocess
+
+        from whisper_dictation import cli
+
+        pid_file = tmp_path / "wisperank.pid"
+        pid_file.write_text("4242")
+        monkeypatch.setattr(cli, "PID_FILE", pid_file)
+        monkeypatch.setattr(cli.os, "kill", lambda pid, sig: None)  # "alive"
+
+        def fake_ps(command):
+            return lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=command)
+
+        monkeypatch.setattr(
+            cli.subprocess, "run", fake_ps("/Applications/WisperAnk.app/Contents/MacOS/WisperAnk\n")
+        )
+        assert cli._running_pid() == 4242
+        monkeypatch.setattr(cli.subprocess, "run", fake_ps("/usr/bin/vim notes.txt\n"))
+        assert cli._running_pid() is None

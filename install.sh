@@ -153,6 +153,15 @@ print('   Model ready.')" \
 fi
 
 # --- 5. App -----------------------------------------------------------------------
+if ! xcode-select -p >/dev/null 2>&1; then
+    say "🧰 WisperAnk's app needs Apple's command line developer tools"
+    echo "   A macOS window will ask to install them: click Install (a few minutes)."
+    xcode-select --install >/dev/null 2>&1 || true
+    for _ in $(seq 1 240); do  # wait up to 20 minutes
+        xcode-select -p >/dev/null 2>&1 && break
+        sleep 5
+    done
+fi
 say "🔨 Building WisperAnk.app"
 ./build_app.sh || echo "⚠️  Skipped the app; it will run from the terminal instead."
 
