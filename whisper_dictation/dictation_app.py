@@ -636,6 +636,18 @@ class DictationApp:
         if transcriber is self.transcriber:
             self.model_status = "ready"
             self.problem = None
+        self._warm_up_grammar()
+
+    def _warm_up_grammar(self) -> None:
+        """Load the grammar checker now rather than during the first dictation."""
+        corrector = self.grammar_corrector
+        if corrector is None:
+            return
+        try:
+            corrector.warm_up()
+        except Exception as e:
+            # It loads again on first use and reports the problem then.
+            print(f"⚠️  Grammar checker didn't load ahead of time: {e}", file=sys.stderr)
 
     def _show_notice(self, message: str) -> None:
         self.notice = (message, time.monotonic())

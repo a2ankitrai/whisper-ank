@@ -293,6 +293,34 @@ class TestGramformerCorrector:
 
         assert result == "A fairly long sentence that the model shortens badly."
 
+    def test_uses_fast_deterministic_decoding(self):
+        """Gramformer's own correct() runs a 7-beam random search: 3x slower."""
+        from unittest.mock import MagicMock, patch
+        from whisper_dictation.grammar_corrector import GramformerCorrector
+
+        model = MagicMock()
+        model.correction_tokenizer.decode.return_value = "He went home."
+        corrector = GramformerCorrector()
+        corrector._model = model
+
+        # A stand-in torch: an earlier test reloads modules, which can leave
+        # the real one half-imported.
+        with patch.dict(sys.modules, {"torch": MagicMock()}):
+            assert corrector.correct("He go home.") == "He went home."
+        kwargs = model.correction_model.generate.call_args.kwargs
+        assert kwargs["num_beams"] == 1
+        assert kwargs["do_sample"] is False
+        model.correct.assert_not_called()
+
+    def test_warm_up_loads_the_model(self):
+        from unittest.mock import patch
+        from whisper_dictation.grammar_corrector import GramformerCorrector
+
+        corrector = GramformerCorrector()
+        with patch.object(corrector, "_load_model") as load:
+            corrector.warm_up()
+        load.assert_called_once()
+
     def test_keeps_sentence_when_model_fails(self):
         def boom(_):
             raise RuntimeError("model error")

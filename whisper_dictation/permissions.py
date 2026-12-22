@@ -10,7 +10,7 @@ from __future__ import annotations
 import subprocess
 from dataclasses import dataclass
 
-BUNDLE_ID = "local.wisperank"
+BUNDLE_ID = "local.wisperank.app"
 
 MICROPHONE = "microphone"
 INPUT_MONITORING = "input_monitoring"

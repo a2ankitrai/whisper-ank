@@ -254,6 +254,15 @@ language pack (~100 MB) downloads the first time it's used.
 **Start with the menu bar.** The first line of the 🎙️ menu says what's wrong. For more
 detail, choose **🎙️ → Open Log**.
 
+#### There's no 🎙️ in the menu bar
+WisperAnk can be running (the hotkey works, the orange microphone dot appears) while its
+icon is hidden. Check, in order:
+- **System Settings → Menu Bar → Allow in the Menu Bar:** switch WisperAnk on if it's listed.
+- **Menu bar managers** (Hidden Bar, Bartender, Ice): open their hidden section, then hold
+  **⌘** and drag 🎙️ to the visible side.
+- **macOS 26 can get stuck** hiding one app's icon for good, even after a restart. Updating
+  WisperAnk (run the install line again) moves it to a fresh identity that macOS shows again.
+
 #### The menu bar icon shows ⚠️ "Needs permission"
 Choose **🎙️ → Permissions…** and allow what's listed. If a permission is already switched on
 in System Settings but still shows ⚠️, click **Reset permissions** and allow it again
@@ -324,8 +333,8 @@ your clone after `git pull`). macOS may ask for the permissions again.
 
 ```bash
 ~/.wisperank/stop_dictation.sh
-tccutil reset All local.wisperank                          # its permission entries
-rm -rf ~/Applications/WisperAnk.app ~/.wisperank          # the app
+tccutil reset All local.wisperank.app                      # its permission entries
+rm -rf /Applications/WisperAnk.app ~/Applications/WisperAnk.app ~/.wisperank   # the app
 rm -rf ~/.whisper_dictation                                # settings, dictionary, snippets
 rm -f  ~/Library/LaunchAgents/local.wisperank.plist        # "Start at Login"
 rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*   # speech models

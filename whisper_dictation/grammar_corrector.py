@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+import threading
 from abc import abstractmethod
 
 from .text_processors import TextProcessor
@@ -21,6 +22,9 @@ class GrammarCorrector(TextProcessor):
         """TextProcessor interface - delegates to correct()."""
         return self.correct(text)
 
+    def warm_up(self) -> None:
+        """Load the checker ahead of time so the first dictation isn't slow."""
+
 
 class LanguageToolCorrector(GrammarCorrector):
     """Corrects grammar using LanguageTool (rule-based, lazy-loaded)."""
@@ -28,6 +32,9 @@ class LanguageToolCorrector(GrammarCorrector):
     def __init__(self, language: str = "en-US"):
         self.language = language
         self._tool = None
+
+    def warm_up(self) -> None:
+        self._load_tool()
 
     def _load_tool(self):
         """Lazy-load LanguageTool on first use."""
@@ -52,9 +59,17 @@ class GramformerCorrector(GrammarCorrector):
 
     def __init__(self):
         self._model = None
+        self._load_lock = threading.Lock()
+
+    def warm_up(self) -> None:
+        self._load_model()
 
     def _load_model(self):
-        """Lazy-load Gramformer on first use."""
+        """Lazy-load Gramformer on first use (or from warm_up)."""
+        with self._load_lock:
+            return self._load_model_locked()
+
+    def _load_model_locked(self):
         if self._model is None:
             try:
                 # Patch for transformers>=4.40 compatibility (use_auth_token -> token)
@@ -106,17 +121,35 @@ class GramformerCorrector(GrammarCorrector):
     # Longer runs can exceed the model's output limit, so leave them as spoken.
     MAX_WORDS = 60
 
+    @staticmethod
+    def _run_model(model, sentence: str) -> str:
+        """Correct one sentence with greedy decoding.
+
+        Gramformer's own correct() runs a 7-beam search with random sampling:
+        about 3x slower, not deterministic, and no better on dictation.
+        """
+        if not hasattr(model, "correction_model"):
+            return next(iter(model.correct(sentence, max_candidates=1)), "").strip()
+        import torch
+
+        tokenizer = model.correction_tokenizer
+        input_ids = tokenizer.encode("gec: " + sentence, return_tensors="pt")
+        with torch.inference_mode():
+            output = model.correction_model.generate(
+                input_ids.to(model.device), max_length=256, num_beams=1, do_sample=False
+            )
+        return tokenizer.decode(output[0], skip_special_tokens=True).strip()
+
     def _correct_sentence(self, model, sentence: str) -> str:
         if len(sentence.split()) > self.MAX_WORDS:
             return sentence
         try:
-            corrections = model.correct(sentence, max_candidates=1)
+            corrected = self._run_model(model, sentence)
         except Exception as e:
             print(f"⚠️  Gramformer error: {e}", file=sys.stderr)
             return sentence
-        if not corrections:
+        if not corrected:
             return sentence
-        corrected = next(iter(corrections)).strip()
         if len(corrected) < len(sentence.strip()) * self.MIN_LENGTH_RATIO:
             return sentence
         return corrected

@@ -13,12 +13,19 @@ set -e
 cd "$(dirname "$0")"
 REPO="$PWD"
 
-BUNDLE_ID=local.wisperank
+BUNDLE_ID=local.wisperank.app
+# Builds before Dec 2026 used this id. macOS 26 can permanently stop showing
+# an id's menu bar icon (it parks it off-screen, surviving restarts), which
+# happened to it, so builds moved to a new id. Old copies are still replaced.
+OLD_BUNDLE_ID=local.wisperank
 
 # True if $1 is a WisperAnk.app (any version) built by this script.
 is_wisperank() {
-    [ -d "$1" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
-        "$1/Contents/Info.plist" 2>/dev/null)" = "$BUNDLE_ID" ]
+    [ -d "$1" ] || return 1
+    local id
+    id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
+        "$1/Contents/Info.plist" 2>/dev/null)"
+    [ "$id" = "$BUNDLE_ID" ] || [ "$id" = "$OLD_BUNDLE_ID" ]
 }
 
 # All copies share one identity, so macOS's permissions apply to them all and
@@ -151,5 +158,6 @@ remove_other_copies
 # the app asks again on its next launch.
 for service in Microphone ListenEvent Accessibility; do
     tccutil reset "$service" "$BUNDLE_ID" >/dev/null 2>&1 || true
+    tccutil reset "$service" "$OLD_BUNDLE_ID" >/dev/null 2>&1 || true
 done
 echo "   macOS will ask for WisperAnk's permissions on its next launch."

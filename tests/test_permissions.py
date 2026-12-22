@@ -20,7 +20,7 @@ class TestPermissions:
 
         assert permissions.settings_url("input_monitoring").endswith("Privacy_ListenEvent")
         assert permissions.reset_command("accessibility") == [
-            "tccutil", "reset", "Accessibility", "local.wisperank"
+            "tccutil", "reset", "Accessibility", "local.wisperank.app"
         ]
 
     def test_reset_all_only_touches_our_bundle(self):
@@ -30,7 +30,7 @@ class TestPermissions:
             permissions.reset_all()
         assert run.call_count == 3
         for call in run.call_args_list:
-            assert call.args[0][-1] == "local.wisperank"
+            assert call.args[0][-1] == "local.wisperank.app"
 
 
 class TestPermissionRows:
