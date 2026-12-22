@@ -38,7 +38,7 @@ no audio ever leaves your computer.
 Open **Terminal** (press `⌘ Space`, type *Terminal*, press Return), paste this line and press Return:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/a2ankitrai/whisper-ank/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/a2ankitrai/wisper-ank/master/install.sh | bash
 ```
 
 That's it. The installer takes a few minutes the first time. It:
@@ -72,8 +72,8 @@ You can run the same line again at any time: it updates WisperAnk and repairs th
 <summary>Prefer to clone the repository yourself?</summary>
 
 ```bash
-git clone https://github.com/a2ankitrai/whisper-ank.git
-cd whisper-ank
+git clone https://github.com/a2ankitrai/wisper-ank.git
+cd wisper-ank
 ./install.sh
 ```
 
@@ -320,7 +320,7 @@ kill -USR1 $(cat ~/.whisper_dictation/wisperank.pid)   # writes a diagnostic dum
 ~/.wisperank/stop_dictation.sh && open ~/Applications/WisperAnk.app
 ```
 
-Still stuck? [Open an issue](https://github.com/a2ankitrai/whisper-ank/issues) and include
+Still stuck? [Open an issue](https://github.com/a2ankitrai/wisper-ank/issues) and include
 the last 50 lines of the log (**🎙️ → Open Log**).
 
 ---
@@ -421,7 +421,7 @@ tests/                     pytest suite
 ## Development
 
 ```bash
-git clone https://github.com/a2ankitrai/whisper-ank.git && cd whisper-ank
+git clone https://github.com/a2ankitrai/wisper-ank.git && cd wisper-ank
 ./install.sh --skip-model --no-start
 ./venv/bin/python -m pytest                       # run the test suite
 ./venv/bin/python dictation.py --no-gui           # run in the foreground with console output

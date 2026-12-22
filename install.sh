@@ -4,7 +4,7 @@
 # starts it.
 #
 # From GitHub (downloads WisperAnk to ~/.wisperank first):
-#   curl -fsSL https://raw.githubusercontent.com/a2ankitrai/whisper-ank/master/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/a2ankitrai/wisper-ank/master/install.sh | bash
 # From a downloaded copy:
 #   ./install.sh                # safe to re-run at any time (also updates)
 #   ./install.sh --skip-model   # don't pre-download the speech model
@@ -12,7 +12,7 @@
 #   PYTHON=/path/to/python3 ./install.sh   # force a specific Python
 set -e
 
-REPO_URL="https://github.com/a2ankitrai/whisper-ank"
+REPO_URL="https://github.com/a2ankitrai/wisper-ank"
 BRANCH="${WISPERANK_BRANCH:-master}"
 HOME_DIR="${WISPERANK_HOME:-$HOME/.wisperank}"
 

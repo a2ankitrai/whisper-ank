@@ -13,7 +13,7 @@ from . import login_item, permissions
 from .dictation_app import DictationApp
 
 POLL_INTERVAL = 0.5
-HELP_URL = "https://github.com/a2ankitrai/whisper-ank#troubleshooting"
+HELP_URL = "https://github.com/a2ankitrai/wisper-ank#troubleshooting"
 
 STATUS_ICONS = {
     "permissions": "⚠️",
