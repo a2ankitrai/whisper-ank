@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds WisperAnk.app (in ~/Applications, so it shows up in Spotlight and
-# Launchpad): a copy of the venv's Python inside an app bundle, so macOS
+# Builds WisperAnk.app (in ~/Applications, or updates the copy in
+# /Applications if there is one, so it shows up in Spotlight and Launchpad): a copy of the venv's Python inside an app bundle, so macOS
 # shows "WisperAnk" in the Dock and in its permission prompts.
 #
 # Usage: ./build_app.sh
@@ -13,9 +13,40 @@ set -e
 cd "$(dirname "$0")"
 REPO="$PWD"
 
-APP_DIR="${WISPERANK_APP_DIR:-$HOME/Applications}"
-APP="$APP_DIR/WisperAnk.app"
 BUNDLE_ID=local.wisperank
+
+# True if $1 is a WisperAnk.app (any version) built by this script.
+is_wisperank() {
+    [ -d "$1" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
+        "$1/Contents/Info.plist" 2>/dev/null)" = "$BUNDLE_ID" ]
+}
+
+# All copies share one identity, so macOS's permissions apply to them all and
+# Spotlight may open any of them. Keep exactly one: update a copy already in
+# /Applications in place, otherwise use ~/Applications.
+if [ -n "$WISPERANK_APP_DIR" ]; then
+    APP_DIR="$WISPERANK_APP_DIR"
+elif is_wisperank /Applications/WisperAnk.app && [ -w /Applications ]; then
+    APP_DIR=/Applications
+else
+    APP_DIR="$HOME/Applications"
+fi
+APP="$APP_DIR/WisperAnk.app"
+
+remove_other_copies() {
+    [ -n "$WISPERANK_APP_DIR" ] && return 0
+    local other
+    for other in "$REPO/WisperAnk.app" /Applications/WisperAnk.app "$HOME/Applications/WisperAnk.app"; do
+        [ "$other" = "$APP" ] && continue
+        is_wisperank "$other" || continue
+        if rm -rf "$other" 2>/dev/null && [ ! -e "$other" ]; then
+            echo "   Removed an older copy at $other"
+        else
+            echo "⚠️  Please delete the older copy at $other (drag it to the Bin);" >&2
+            echo "   macOS may open it instead of $APP." >&2
+        fi
+    done
+}
 
 if [ ! -x venv/bin/python ]; then
     echo "❌ No virtualenv at venv/. Run ./install.sh first." >&2
@@ -113,15 +144,15 @@ cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
 if [ -d "$APP" ] && [ -n "$(cdhash "$BUILD")" ] && [ "$(cdhash "$BUILD")" = "$(cdhash "$APP")" ] \
         && diff -rq "$BUILD" "$APP" >/dev/null 2>&1; then
     echo "✅ $APP is up to date"
+    remove_other_copies
     exit 0
 fi
 
 mkdir -p "$APP_DIR"
 rm -rf "$APP"
 cp -R "$BUILD" "$APP"
-# Older versions built the app inside this folder; one copy avoids confusion.
-rm -rf "$REPO/WisperAnk.app"
 echo "✅ Built $APP"
+remove_other_copies
 
 # macOS ties permissions to the exact build. Grants made for an older build
 # no longer match and would show as "on" while not working, so clear them;

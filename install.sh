@@ -153,7 +153,7 @@ print('   Model ready.')" \
 fi
 
 # --- 5. App -----------------------------------------------------------------------
-say "🔨 Building WisperAnk.app in ~/Applications"
+say "🔨 Building WisperAnk.app"
 ./build_app.sh || echo "⚠️  Skipped the app; it will run from the terminal instead."
 
 say "🎉 WisperAnk is installed in $PWD"

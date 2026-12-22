@@ -7,7 +7,14 @@
 
 cd "$(dirname "$0")"
 PID_FILE="$HOME/.whisper_dictation/wisperank.pid"
-APP="${WISPERANK_APP_DIR:-$HOME/Applications}/WisperAnk.app"
+# Same location rule as build_app.sh.
+if [ -n "$WISPERANK_APP_DIR" ]; then
+    APP="$WISPERANK_APP_DIR/WisperAnk.app"
+elif [ -d /Applications/WisperAnk.app ] && [ -w /Applications ]; then
+    APP=/Applications/WisperAnk.app
+else
+    APP="$HOME/Applications/WisperAnk.app"
+fi
 
 # The PID in the file, if that process is still WisperAnk (PIDs get reused).
 running_pid() {

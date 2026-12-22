@@ -510,6 +510,16 @@ class DictationApp:
             return
 
         self._no_events_warned_at = now
+        if permissions.running_as_app():
+            print(
+                f"⚠️  No keyboard events received in {since_start:.0f}s, so the "
+                "hotkey can't work: WisperAnk is missing Input Monitoring or "
+                "Accessibility permission. Click the WisperAnk menu bar icon → "
+                "Permissions…, allow both, then choose Restart WisperAnk. If they "
+                "already look allowed, use Reset permissions there first.",
+                file=sys.stderr,
+            )
+            return
         print(
             f"⚠️  No keyboard events received in {since_start:.0f}s — the hotkey "
             "will not work. This usually means Input Monitoring (not just "
