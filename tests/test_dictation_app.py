@@ -666,7 +666,9 @@ class TestDictationAppReplay:
         from pynput.keyboard import Key, KeyCode
 
         # Distinct record hotkey so it can't also fire "start" here.
-        app = DictationApp(config=DictationConfig(hotkey={"ctrl", "alt"}))
+        app = DictationApp(config=DictationConfig(
+            hotkey={"ctrl", "alt"}, replay_hotkey=(frozenset({"cmd", "shift"}), "v")
+        ))
         app._on_press(Key.cmd)
         app._on_press(Key.shift)
         app._on_press(KeyCode.from_char("v"))
@@ -685,7 +687,9 @@ class TestDictationAppReplay:
         from whisper_dictation.dictation_app import DictationApp
         from pynput.keyboard import Key, KeyCode
 
-        app = DictationApp(config=DictationConfig(hotkey={"ctrl", "alt"}))
+        app = DictationApp(config=DictationConfig(
+            hotkey={"ctrl", "alt"}, replay_hotkey=(frozenset({"cmd", "shift"}), "v")
+        ))
         app._on_press(Key.cmd)
         app._on_press(Key.shift)
         app._on_press(KeyCode.from_char("x"))
@@ -879,6 +883,67 @@ class TestDictationAppBackgroundLifecycle:
 
         captured = capsys.readouterr()
         assert "stuck for" in captured.err
+
+
+class TestDictationAppSecureInputWarning:
+    """poll_health() reports Secure Event Input, which silently blocks the hotkey."""
+
+    def _make_app(self):
+        from whisper_dictation.config import DictationConfig
+        from whisper_dictation.dictation_app import DictationApp
+
+        with patch("whisper_dictation.dictation_app.AudioFeedback"), \
+             patch("whisper_dictation.dictation_app.TextTyper"), \
+             patch("whisper_dictation.dictation_app.Transcriber"), \
+             patch("whisper_dictation.dictation_app.AudioRecorder"):
+            app = DictationApp(config=modifier_only_config())
+        app.listener = MagicMock(running=True)
+        app.listener.ensure_tap_enabled.return_value = False
+        app.listener_started_at = time.monotonic()
+        return app
+
+    @patch("whisper_dictation.dictation_app.live_modifiers", return_value=set())
+    @patch("whisper_dictation.dictation_app.secure_input_holder", return_value="Google Chrome")
+    @patch("whisper_dictation.dictation_app.secure_input_enabled", return_value=True)
+    def test_warns_once_naming_the_holder(self, _enabled, _holder, _mods, capsys):
+        app = self._make_app()
+
+        app.poll_health()
+        app.poll_health()
+        app._holder_lookup.join(2)  # the holder is looked up off-thread
+
+        err = capsys.readouterr().err
+        assert err.count("Secure Input") == 1
+        assert "Google Chrome" in err
+        assert app.secure_input_holder == "Google Chrome"
+
+    @patch("whisper_dictation.dictation_app.live_modifiers", return_value=set())
+    @patch("whisper_dictation.dictation_app.secure_input_holder", return_value="Google Chrome")
+    @patch("whisper_dictation.dictation_app.secure_input_enabled")
+    def test_reports_when_it_clears(self, mock_enabled, _holder, _mods, capsys):
+        app = self._make_app()
+        mock_enabled.return_value = True
+        app.poll_health()
+        app._holder_lookup.join(2)
+        capsys.readouterr()
+
+        mock_enabled.return_value = False
+        app.poll_health()
+
+        assert "Secure Input" in capsys.readouterr().err
+        assert app.secure_input_holder is None
+
+    @patch("whisper_dictation.dictation_app.live_modifiers", return_value=set())
+    @patch("whisper_dictation.dictation_app.secure_input_holder")
+    @patch("whisper_dictation.dictation_app.secure_input_enabled", return_value=False)
+    def test_silent_and_cheap_when_off(self, _enabled, mock_holder, _mods, capsys):
+        app = self._make_app()
+
+        app.poll_health()
+
+        assert "Secure Input" not in capsys.readouterr().err
+        mock_holder.assert_not_called()
+        assert app.secure_input_holder is None
 
 
 class TestDictationAppThreadSafety:

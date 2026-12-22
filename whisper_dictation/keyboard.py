@@ -8,6 +8,11 @@ keeps a handle on the tap so the app can detect that and switch it back on.
 
 from __future__ import annotations
 
+import ctypes
+import os
+import re
+import subprocess
+
 # macOS-specific imports for keyboard simulation and event-tap health checks
 from Quartz import (
     CGEventGetFlags,
@@ -24,6 +29,10 @@ from Quartz import (
     kCGEventFlagMaskControl,
     kCGEventFlagMaskShift,
 )
+
+# Not exposed by pyobjc; Carbon has no Python binding for this check.
+_carbon = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+_carbon.IsSecureEventInputEnabled.restype = ctypes.c_bool
 
 #: Live modifier flag masks, used to re-synchronise our key state with the OS.
 MODIFIER_FLAG_MASKS = {
@@ -42,6 +51,49 @@ def live_modifiers() -> set[str]:
     """
     flags = CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState)
     return {name for name, mask in MODIFIER_FLAG_MASKS.items() if flags & mask}
+
+
+def secure_input_enabled() -> bool:
+    """True while some process holds macOS Secure Event Input.
+
+    Event taps receive no key events while it is on, so the record hotkey
+    silently stops working (Option+D just types '∂'). A crashed or quit app
+    can leave the lock behind.
+    """
+    return _carbon.IsSecureEventInputEnabled()
+
+
+def _run(*cmd: str) -> str:
+    return subprocess.run(
+        cmd, capture_output=True, text=True, errors="replace", timeout=5, check=False
+    ).stdout
+
+
+def parse_secure_input_pid(ioreg_output: str) -> int | None:
+    """Extract the PID macOS records as the Secure Input holder."""
+    match = re.search(r'"kCGSSessionSecureInputPID"=(\d+)', ioreg_output)
+    return int(match.group(1)) if match else None
+
+
+def secure_input_holder() -> str | None:
+    """Best-effort name of the process holding Secure Input, None if unknown.
+
+    Runs subprocesses, so call it on a state change, not on every poll.
+    """
+    try:
+        pid = parse_secure_input_pid(_run("ioreg", "-l", "-w0"))
+        if pid is None:
+            return None
+        command = _run("ps", "-p", str(pid), "-o", "command=").strip()
+    except Exception:
+        return None
+    if not command:
+        return f"pid {pid} (no longer running)"
+    # The first (outermost) bundle is the one the user recognises.
+    bundle = re.search(r"/([^/]+)\.app/", command)
+    if bundle:
+        return bundle.group(1)
+    return os.path.basename(command.split(" ")[0])
 
 
 def key_to_char(key) -> str | None:
@@ -81,26 +133,26 @@ def key_matches(key, target: str) -> bool:
     return key_to_char(key) == target
 
 
-def make_hotkey_intercept(get_hotkey):
-    """Build a pynput `intercept` callback that swallows the record hotkey.
+def make_hotkey_intercept(get_combos):
+    """Build a pynput `intercept` callback that swallows our hotkeys.
 
-    Without this, Option+D would also type '∂' into the focused window.
-    `get_hotkey()` returns (modifiers, key) or (modifiers, None); the
-    callback runs inside the event tap, so it must stay cheap.
+    Without this, Option+D would also type '∂' into the focused window, and
+    the replay hotkey would also trigger whatever the focused app binds to
+    it. `get_combos()` returns (modifiers, key) pairs (key may be None for a
+    modifier-only combo, which is never swallowed); the callback runs
+    inside the event tap, so it must stay cheap.
     """
 
     def intercept(event_type, event):
         if event_type not in (kCGEventKeyDown, kCGEventKeyUp):
             return event
-        modifiers, key = get_hotkey()
-        expected = KEY_CODES.get(key) if key else None
-        if expected is None:
-            return event
-        if CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) != expected:
-            return event
+        keycode = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode)
         flags = CGEventGetFlags(event)
-        if all(flags & MODIFIER_FLAG_MASKS[m] for m in modifiers):
-            return None
+        for modifiers, key in get_combos():
+            if key is None or KEY_CODES.get(key) != keycode:
+                continue
+            if all(flags & MODIFIER_FLAG_MASKS[m] for m in modifiers):
+                return None
         return event
 
     return intercept

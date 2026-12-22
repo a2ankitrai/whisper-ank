@@ -1,28 +1,26 @@
 #!/bin/bash
-# Stops the background dictation process started by start_dictation.sh.
+# Stops WisperAnk (however it was started).
 
 cd "$(dirname "$0")"
+PID_FILE="$HOME/.whisper_dictation/wisperank.pid"
+# dictation.pid: written by older versions of start_dictation.sh.
+PID="$(cat "$PID_FILE" 2>/dev/null || cat dictation.pid 2>/dev/null)"
 
-if [ ! -f dictation.pid ]; then
-    echo "⚠️  No dictation.pid found, nothing to stop."
-    exit 1
+if [ -z "$PID" ] || ! kill -0 "$PID" 2>/dev/null; then
+    echo "WisperAnk isn't running."
+    rm -f "$PID_FILE" dictation.pid
+    exit 0
 fi
 
-PID=$(cat dictation.pid)
+kill "$PID"
+# Escalate if the process is wedged in a blocking system call.
+for _ in 1 2 3 4 5; do
+    kill -0 "$PID" 2>/dev/null || break
+    sleep 1
+done
 if kill -0 "$PID" 2>/dev/null; then
-    kill "$PID"
-    # Escalate if the process is wedged in a blocking system call.
-    for _ in 1 2 3 4 5; do
-        kill -0 "$PID" 2>/dev/null || break
-        sleep 1
-    done
-    if kill -0 "$PID" 2>/dev/null; then
-        echo "⚠️  PID $PID did not exit, sending SIGKILL."
-        kill -9 "$PID" 2>/dev/null
-    fi
-    echo "✅ Stopped (PID $PID)."
-else
-    echo "⚠️  Process $PID not running."
+    echo "⚠️  PID $PID did not exit, sending SIGKILL."
+    kill -9 "$PID" 2>/dev/null
 fi
-
-rm -f dictation.pid
+rm -f "$PID_FILE" dictation.pid
+echo "✅ Stopped WisperAnk."

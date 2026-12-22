@@ -18,7 +18,7 @@ class TestFillerRemover:
         
         assert remover.process("um hello world") == "hello world"
         assert remover.process("uh I think so") == "I think so"
-        assert remover.process("er let me see") == "let me see"
+        assert remover.process("erm let me see") == "let me see"
 
     def test_removes_repeated_fillers(self):
         """Should remove repeated filler sounds."""
@@ -30,15 +30,37 @@ class TestFillerRemover:
         assert remover.process("uhhh world") == "world"
         assert remover.process("hmmm yes") == "yes"
 
-    def test_removes_phrase_fillers(self):
-        """Should remove filler phrases."""
+    def test_keeps_words_that_are_only_sometimes_fillers(self):
+        """'like', 'right', 'well', 'actually' often carry meaning."""
         from whisper_dictation.text_processors import FillerRemover
-        
+
         remover = FillerRemover()
-        
-        result = remover.process("you know I think basically it works")
-        assert "you know" not in result.lower()
-        assert "basically" not in result.lower()
+
+        for text in [
+            "I would like you to review this",
+            "It looks good on the right side",
+            "You know the answer, well done",
+            "I actually mean it, kind of",
+        ]:
+            assert remover.process(text) == text
+
+    def test_tidies_commas_and_capitalisation(self):
+        from whisper_dictation.text_processors import FillerRemover
+
+        remover = FillerRemover()
+
+        assert remover.process("Um, so we start, uh, tomorrow.") == "So we start, tomorrow."
+        assert remover.process("Yes. Hmm, maybe.") == "Yes. Maybe."
+        assert remover.process("Hmm. Okay then") == "Okay then"
+        assert remover.process("I said um.") == "I said."
+
+    def test_does_not_touch_words_containing_fillers(self):
+        from whisper_dictation.text_processors import FillerRemover
+
+        remover = FillerRemover()
+
+        assert remover.process("The umbrella and the Hummer") == "The umbrella and the Hummer"
+        assert remover.process("I'm in the ER now") == "I'm in the ER now"
 
     def test_handles_empty_string(self):
         """Should handle empty string."""
@@ -60,8 +82,8 @@ class TestFillerRemover:
         
         remover = FillerRemover()
         
-        assert remover.process("UM hello") == "hello"
-        assert remover.process("Um hello") == "hello"
+        assert remover.process("UM hello") == "Hello"
+        assert remover.process("Um hello") == "Hello"
 
     def test_cleans_multiple_spaces(self):
         """Should clean up multiple spaces after removal."""

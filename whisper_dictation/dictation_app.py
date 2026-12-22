@@ -13,6 +13,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from . import permissions
 from .audio_feedback import AudioFeedback
 from .audio_recorder import AudioRecorder
 from .config import DictationConfig
@@ -22,6 +23,8 @@ from .keyboard import (
     key_matches,
     live_modifiers,
     make_hotkey_intercept,
+    secure_input_enabled,
+    secure_input_holder,
 )
 from .text_processors import (
     FillerRemover,
@@ -32,6 +35,26 @@ from .text_processors import (
 from .text_typer import TextTyper
 from .transcriber import Transcriber
 from .translator import ArgosTranslator, Translator
+
+
+MODIFIER_SYMBOLS = {"ctrl": "⌃", "alt": "⌥", "shift": "⇧", "cmd": "⌘"}
+
+#: Set WISPERANK_LOG_TEXT=1 to write transcribed text to the log (debugging).
+LOG_TEXT = os.environ.get("WISPERANK_LOG_TEXT") == "1"
+
+#: How long a transient message ("No speech detected") stays in the menu.
+NOTICE_SECONDS = 10
+
+
+def format_hotkey(modifiers, key: str | None) -> str:
+    """Mac-style hotkey label, e.g. ⌥D or ⌃⌥V (modifiers in Apple's order)."""
+    mods = "".join(MODIFIER_SYMBOLS[m] for m in MODIFIER_SYMBOLS if m in modifiers)
+    return mods + (key.upper() if key else "")
+
+
+def _describe(text: str) -> str:
+    """What to log about user text: the text itself only if opted in."""
+    return text if LOG_TEXT else f"{len(text)} characters"
 
 
 class DictationApp:
@@ -58,7 +81,9 @@ class DictationApp:
         self.recorder = AudioRecorder()
         self.typer = TextTyper()
         self.audio_feedback = AudioFeedback(enabled=config.audio_feedback)
-        self._build_pipeline(config)
+        # The model loads in the background (start_background) so the menu
+        # bar appears immediately, even while a first-run download runs.
+        self._build_pipeline(config, load_model=False)
 
         # Legacy compatibility
         self.enable_grammar = config.grammar_engine is not None
@@ -85,24 +110,44 @@ class DictationApp:
         self.last_event_at: float | None = None
         self._no_events_warned_at: float | None = None
 
-        # Swallows the record hotkey's trailing key so Option+D doesn't also
-        # type '∂' into the focused window.
+        # Swallows our hotkeys' trailing keys so Option+D doesn't also type
+        # '∂', and the replay combo doesn't also fire the focused app's
+        # shortcut for it.
         self._intercept = make_hotkey_intercept(
-            lambda: (self.hotkey, self.hotkey_key)
+            lambda: ((self.hotkey, self.hotkey_key), self.replay_hotkey)
         )
 
         # Recording start/stop is executed on a dedicated worker thread so the
         # keyboard callbacks stay non-blocking (see _worker_loop).
         self.commands: queue.Queue[str] = queue.Queue()
         self.worker: threading.Thread | None = None
-        self.processing_threads: list[threading.Thread] = []
         self.command_started_at: tuple[float, str] | None = None
+
+        # Finished recordings are transcribed one at a time, in order, on a
+        # single thread: parallel transcriptions could type out of order or
+        # interleave their characters.
+        self.audio_queue: queue.Queue = queue.Queue()
+        self.processor: threading.Thread | None = None
+        self.pending = 0  # recordings queued or being transcribed
+
+        # User-facing state for the menu bar (see status()).
+        self.model_status = "loading"  # "loading" | "ready" | "error"
+        self.problem: str | None = None  # persists until resolved
+        self.notice: tuple[str, float] | None = None  # (message, shown at)
+        self.permissions: dict[str, bool | None] = {}
+        self._permissions_checked_at = 0.0
+
+        # Name of the process holding macOS Secure Event Input while it blocks
+        # the hotkey, else None (see _check_secure_input).
+        self.secure_input_holder: str | None = None
+        self._secure_input_on = False
+        self._holder_lookup: threading.Thread | None = None
 
         self.listener = None
         self.listener_started_at: float | None = None
         self._last_stall_warning: float | None = None
 
-    def _build_pipeline(self, config: DictationConfig) -> None:
+    def _build_pipeline(self, config: DictationConfig, load_model: bool = True) -> None:
         """(Re)build the transcriber and text-processing pipeline from config.
 
         Builds everything into local variables first and only assigns to
@@ -117,6 +162,7 @@ class DictationApp:
             multilingual=config.multilingual,
             # Correct spellings also bias Whisper toward the right word.
             hotwords=list(dict.fromkeys([*config.hotwords, *config.dictionary.values()])),
+            load=load_model,
         )
 
         processors: list[TextProcessor] = []
@@ -130,8 +176,8 @@ class DictationApp:
             processors.append(FillerRemover())
 
         # 2. Snippet expansion
-        if config.snippets:
-            processors.append(SnippetExpander(config.snippets))
+        if config.all_snippets:
+            processors.append(SnippetExpander(config.all_snippets))
 
         # 3. Grammar correction
         grammar_corrector = create_grammar_corrector(
@@ -151,6 +197,9 @@ class DictationApp:
             processors.append(translator)
 
         self.transcriber = transcriber
+        if load_model:
+            self.model_status = "ready"
+            self.problem = None
         self.processors = processors
         self.grammar_corrector = grammar_corrector
         self.translator = translator
@@ -169,6 +218,7 @@ class DictationApp:
         "target_language",
         "remove_fillers",
         "snippets",
+        "file_snippets",
         "dictionary",
     )
 
@@ -229,6 +279,7 @@ class DictationApp:
                     self._replay_last()
             except Exception as e:
                 print(f"❌ Recording error: {e}", file=sys.stderr)
+                self._show_notice(f"Microphone error: {e}")
                 with self.lock:
                     self.is_recording = False
             finally:
@@ -236,23 +287,37 @@ class DictationApp:
                 self.commands.task_done()
 
     def _spawn_processing(self, audio):
-        """Transcribe and type a finished recording on its own thread."""
-        thread = threading.Thread(
-            target=self._process_recording, args=(audio,), daemon=True
-        )
+        """Queue a finished recording for the (single) processing thread."""
         with self.lock:
-            self.processing_threads = [
-                t for t in self.processing_threads if t.is_alive()
-            ]
-            self.processing_threads.append(thread)
-        thread.start()
+            self.pending += 1
+            if self.processor is None or not self.processor.is_alive():
+                self.processor = threading.Thread(
+                    target=self._processing_loop, daemon=True
+                )
+                self.processor.start()
+        self.audio_queue.put(audio)
+
+    def _processing_loop(self):
+        """Transcribe and type recordings one at a time, in recording order."""
+        while self.running:
+            try:
+                audio = self.audio_queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                self._process_recording(audio)
+            except Exception as e:
+                print(f"❌ Error: {e}", file=sys.stderr)
+            finally:
+                with self.lock:
+                    self.pending -= 1
+                self.audio_queue.task_done()
 
     def wait_for_processing(self, timeout: float = 10.0):
-        """Block until in-flight transcriptions finish (used by tests)."""
-        with self.lock:
-            threads = list(self.processing_threads)
-        for thread in threads:
-            thread.join(timeout)
+        """Block until queued transcriptions finish (used by tests)."""
+        deadline = time.monotonic() + timeout
+        while self.pending and time.monotonic() < deadline:
+            time.sleep(0.02)
 
     def _start_recording(self):
         """Flag recording as active and queue the actual work. Caller holds lock."""
@@ -271,7 +336,7 @@ class DictationApp:
             print("⚠️  No previous transcription to replay")
             return
         text = self.history[-1]
-        print(f"🔁 Replaying: {text}")
+        print(f"🔁 Replaying: {_describe(text)}")
         self.typer.type_text(text + " ")
 
     # -- Keyboard callbacks (must return fast) ------------------------------
@@ -384,6 +449,40 @@ class DictationApp:
                 print("⚠️  Missed key release detected, finishing recording")
                 self._stop_recording()
 
+    def _check_secure_input(self):
+        """Report Secure Event Input turning on or off.
+
+        While any process holds it, event taps get no key events, so the
+        hotkey dies silently (Option+D types '∂') without the tap looking
+        broken — `_check_event_flow` can't see this. Logs once per change;
+        the holder lookup spawns subprocesses, so it only runs on a change.
+        """
+        enabled = secure_input_enabled()
+        if enabled == self._secure_input_on:
+            return
+        self._secure_input_on = enabled
+        if enabled:
+            self.secure_input_holder = "another app"
+
+            def lookup():
+                # Spawns subprocesses: keep it off the (UI) polling thread.
+                holder = secure_input_holder() or "an unknown app"
+                if self._secure_input_on:
+                    self.secure_input_holder = holder
+                print(
+                    f"⚠️  Secure Input is on (held by {holder}) — "
+                    "macOS blocks the hotkey until it is released. Quit that app "
+                    "or leave its password field; if it is stale, lock and unlock "
+                    "the screen or log out.",
+                    file=sys.stderr,
+                )
+
+            self._holder_lookup = threading.Thread(target=lookup, daemon=True)
+            self._holder_lookup.start()
+        else:
+            self.secure_input_holder = None
+            print("✅ Secure Input released — the hotkey works again.", file=sys.stderr)
+
     def _check_event_flow(self, listener_started_at: float):
         """Warn if the keyboard listener is alive but delivering no events.
 
@@ -449,6 +548,7 @@ class DictationApp:
             audio = self.recorder.stop()
         if audio is None or len(audio) < 3200:  # < 0.2 seconds
             print("⚠️  Recording too short")
+            self._show_notice("Recording too short. Hold the hotkey while you speak.")
             print("🎯 Ready...")
             return
 
@@ -459,9 +559,12 @@ class DictationApp:
         try:
             self.recorder.save_wav(audio, temp_path)
             text = self.transcriber.transcribe(temp_path)
+            if self.model_status != "ready":  # a failed first load recovered
+                self.model_status = "ready"
+                self.problem = None
 
             if text:
-                print(f"📝 Transcribed: {text}")
+                print(f"📝 Transcribed: {_describe(text)}")
 
                 # Apply text processing pipeline
                 processed = text
@@ -469,20 +572,102 @@ class DictationApp:
                     new_text = processor.process(processed)
                     if new_text != processed:
                         processor_name = type(processor).__name__
-                        print(f"✨ {processor_name}: {new_text}")
+                        print(f"✨ {processor_name}: {_describe(new_text)}")
                         processed = new_text
 
                 self.history.append(processed)
-                self.typer.type_text(processed + " ")
+                if self.typer.type_text(processed + " ") is False:
+                    replay = format_hotkey(*self.replay_hotkey)
+                    self._show_notice(
+                        f"Stopped typing because you switched apps. Press {replay} to retype it."
+                    )
             else:
                 print("⚠️  No speech detected")
+                self._show_notice(
+                    "No speech detected. Check the microphone in System Settings → Sound."
+                )
 
         except Exception as e:
             print(f"❌ Error: {e}", file=sys.stderr)
+            self._show_notice(f"Transcription failed: {e}")
         finally:
             temp_path.unlink(missing_ok=True)
 
         print("🎯 Ready...")
+
+    # -- User-facing status -----------------------------------------------
+
+    def _load_model(self) -> None:
+        """Load the speech model in the background (first run downloads it)."""
+        transcriber = self.transcriber
+        try:
+            transcriber.load()
+        except Exception as e:
+            print(f"❌ Could not load the speech model: {e}", file=sys.stderr)
+            if transcriber is self.transcriber:
+                self.model_status = "error"
+                self.problem = (
+                    "Couldn't download the speech model. Check your internet "
+                    "connection; it retries on your next dictation."
+                )
+            return
+        if transcriber is self.transcriber:
+            self.model_status = "ready"
+            self.problem = None
+
+    def _show_notice(self, message: str) -> None:
+        self.notice = (message, time.monotonic())
+
+    def _check_permissions(self, force: bool = False) -> None:
+        """Refresh self.permissions (at most every 2s unless forced).
+
+        A tap created before Input Monitoring was granted never receives
+        events, so when it gets granted the listener is restarted.
+        """
+        now = time.monotonic()
+        if not force and now - self._permissions_checked_at < 2:
+            return
+        self._permissions_checked_at = now
+        before = self.permissions.get(permissions.INPUT_MONITORING)
+        self.permissions = permissions.check_all()
+        after = self.permissions.get(permissions.INPUT_MONITORING)
+        if before is False and after and self.listener is not None:
+            print("✅ Input Monitoring granted, restarting the keyboard listener")
+            try:
+                self.listener.stop()
+            except Exception:
+                pass
+
+    def missing_permissions(self) -> list:
+        return permissions.missing(self.permissions)
+
+    def status(self) -> tuple[str, str]:
+        """(kind, message) describing what the user should know right now.
+
+        kind is one of: permissions, secure_input, recording, transcribing,
+        loading, problem, notice, ready.
+        """
+        record = format_hotkey(self.hotkey, self.hotkey_key)
+        missing = self.missing_permissions()
+        if missing:
+            names = ", ".join(p.title for p in missing)
+            return "permissions", f"Needs permission: {names}"
+        if self.secure_input_holder:
+            return "secure_input", f"Hotkey blocked by Secure Input ({self.secure_input_holder})"
+        if self.is_recording:
+            how = "press" if self.recording_mode == "toggle" else "release"
+            return "recording", f"Recording… {how} {record} to finish"
+        if self.pending:
+            return "transcribing", "Transcribing…"
+        if self.model_status == "loading":
+            return "loading", "Loading speech model… (the first time downloads it)"
+        if self.problem:
+            return "problem", self.problem
+        if self.notice and time.monotonic() - self.notice[1] < NOTICE_SECONDS:
+            return "notice", self.notice[0]
+        if self.recording_mode == "toggle":
+            return "ready", f"Ready. Press {record} to start dictating"
+        return "ready", f"Ready. Hold {record} and speak"
 
     def _handle_signal(self, signum, frame):
         """Handle termination signals gracefully instead of dying abruptly.
@@ -553,8 +738,8 @@ class DictationApp:
 
         if self.config.dictionary:
             features.append(f"Dictionary: {len(self.config.dictionary)}")
-        if self.config.snippets:
-            features.append(f"Snippets: {len(self.config.snippets)}")
+        if self.config.all_snippets:
+            features.append(f"Snippets: {len(self.config.all_snippets)}")
 
         if self.config.audio_feedback:
             features.append("Audio feedback: ON")
@@ -586,6 +771,10 @@ class DictationApp:
             pass
 
         self._print_banner()
+        self._check_permissions(force=True)
+
+        if not self.transcriber.loaded:
+            threading.Thread(target=self._load_model, daemon=True).start()
 
         listener_cls = _resilient_listener_class()
         self.worker = threading.Thread(target=self._worker_loop, daemon=True)
@@ -633,6 +822,8 @@ class DictationApp:
             print("⚠️  Event tap was disabled by macOS, re-enabled it")
 
         self._resync_modifiers()
+        self._check_permissions()
+        self._check_secure_input()
         self._check_event_flow(self.listener_started_at)
 
         started = self.command_started_at

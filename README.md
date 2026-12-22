@@ -5,183 +5,139 @@ Speech recognition runs **entirely on your Mac** with [Whisper](https://github.c
 (via [faster-whisper](https://github.com/SYSTRAN/faster-whisper)). No account, no API key, and
 no audio ever leaves your computer.
 
-![Platform](https://img.shields.io/badge/platform-macOS-blue)
+![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
 ![Python](https://img.shields.io/badge/python-3.10--3.14-green)
 ![License](https://img.shields.io/badge/license-MIT-orange)
 
 - ⌨️ **Works in any app:** editors, browsers, Slack, terminals, anything with a text cursor
-- 🎯 **Push-to-talk or toggle:** hold `Option+D` to talk, or press once to start and again to stop
-- 🎙️ **Menu bar app** with a native Settings window. Changes apply without a restart.
+- 🎯 **Push-to-talk or toggle:** hold `⌥D` (Option+D) to talk, or press once to start and again to stop
+- 🎙️ **Menu bar app** that shows what it's doing, plus a guided setup and a Settings window
 - 🌍 **99 languages**, mixed-language speech, and translation into English
-- 📖 **Personal dictionary** for names and jargon Whisper keeps getting wrong
+- 📖 **Personal dictionary** for names and jargon, and **snippets** for text you type often
 - ✨ Optional grammar correction and offline translation into other languages
 
 ---
 
 ## Contents
 
-1. [Quick start](#quick-start)
-2. [Requirements](#requirements)
-3. [Installation, step by step](#installation-step-by-step)
-4. [Grant permissions](#grant-permissions)
-5. [Using it](#using-it)
-6. [Settings](#settings)
-7. [Optional extras](#optional-extras)
-8. [Troubleshooting](#troubleshooting)
-9. [Updating and uninstalling](#updating-and-uninstalling)
-10. [Privacy](#privacy)
-11. [Development](#development)
+1. [Install](#install)
+2. [First launch: allow permissions](#first-launch-allow-permissions)
+3. [Using it](#using-it)
+4. [Settings](#settings)
+5. [Optional extras](#optional-extras)
+6. [Troubleshooting](#troubleshooting)
+7. [Updating and uninstalling](#updating-and-uninstalling)
+8. [Privacy](#privacy)
+9. [Development](#development)
 
 ---
 
-## Quick start
+## Install
 
-If you already have [Homebrew](https://brew.sh):
+Open **Terminal** (press `⌘ Space`, type *Terminal*, press Return), paste this line and press Return:
 
 ```bash
-brew install python@3.13 git
-git clone https://github.com/a2ankitrai/whisper-ank.git
-cd whisper-ank
-./install.sh
-./start_dictation.sh
+curl -fsSL https://raw.githubusercontent.com/a2ankitrai/whisper-ank/master/install.sh | bash
 ```
 
-Then allow the permission prompts ([details](#grant-permissions)), click into any text field,
-**hold `Option+D`, speak, and release.**
+That's it. The installer takes a few minutes the first time. It:
 
----
+1. downloads WisperAnk to `~/.wisperank`
+2. finds a compatible Python, or installs one with Homebrew
+3. installs everything WisperAnk needs into a private environment (nothing system-wide)
+4. downloads the default speech model (~150 MB)
+5. adds **WisperAnk** to your Applications folder (`~/Applications`) and starts it
 
-## Requirements
+You can run the same line again at any time: it updates WisperAnk and repairs the install.
+
+### Requirements
 
 | | |
 |---|---|
 | **Mac** | Apple Silicon (M1 or newer) recommended. Intel Macs work but transcribe more slowly. |
-| **macOS** | 13 Ventura or newer (developed and tested on macOS 26, Apple Silicon) |
-| **Python** | 3.10 – 3.14 from **Homebrew** or **python.org** (3.10 – 3.13 on Intel Macs) |
-| **Disk** | ~300 MB for the app and its libraries, plus 150 MB – 3 GB for the speech model |
+| **macOS** | 13 Ventura or newer |
+| **Homebrew** | Recommended: the installer uses it to install Python. Get it from [brew.sh](https://brew.sh). |
+| **Disk** | ~300 MB, plus 150 MB – 3 GB for the speech model you choose |
 | **Memory** | 4 GB minimum; 8 GB or more for the `medium` / `large-v3` models |
 | **Internet** | Only during installation and the first time a model is used |
 
-> **Why not the Python that comes with macOS?** Apple's built-in `python3` is version 3.9,
-> and the macOS libraries this app depends on fail to install on it. `install.sh` picks a
-> compatible Python automatically and tells you what to install if it can't find one.
+> **No Homebrew?** Either install it from [brew.sh](https://brew.sh) (one command), or install
+> Python 3.13 from [python.org](https://www.python.org/downloads/macos/). Then run the install
+> line again. Apple's built-in Python (3.9) is too old; the installer tells you if that's
+> all it finds.
 
----
-
-## Installation, step by step
-
-### 1. Install Homebrew and Python
-
-Skip whatever you already have.
-
-```bash
-# Homebrew (https://brew.sh)
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Python and git
-brew install python@3.13 git
-```
-
-Prefer not to use Homebrew? Install Python 3.13 from
-[python.org](https://www.python.org/downloads/macos/) instead. That works too.
-
-### 2. Download WisperAnk
+<details>
+<summary>Prefer to clone the repository yourself?</summary>
 
 ```bash
 git clone https://github.com/a2ankitrai/whisper-ank.git
 cd whisper-ank
-```
-
-The folder can live anywhere, but **keep it in the same place** after installing: the app
-runs its code from that folder. If you move it, run `./build_app.sh` again.
-
-### 3. Run the installer
-
-```bash
 ./install.sh
 ```
 
-The installer:
-
-1. checks that you're on macOS and finds a compatible Python
-2. creates a private environment in `venv/` (nothing is installed system-wide)
-3. installs the dependencies
-4. downloads the default speech model (`base`, ~150 MB)
-5. builds `WisperAnk.app` so the app has a proper name and icon in the Dock
-
-It is safe to run again at any time, for example after updating.
-
-<details>
-<summary>Prefer to do it by hand?</summary>
-
-```bash
-python3.13 -m venv venv
-./venv/bin/pip install -r requirements.txt
-./build_app.sh          # optional: Dock name and icon
-./venv/bin/python dictation.py
-```
+The folder can live anywhere. The app runs the code from that folder, so if you move it,
+run `./install.sh` again. Use `./start_dictation.sh` and `./stop_dictation.sh` to start
+and stop it from the terminal.
 </details>
-
-### 4. Start it
-
-```bash
-./start_dictation.sh
-```
-
-A 🎙️ appears in the menu bar and WisperAnk shows up in the Dock. Starting it the first time
-can take a few seconds while the model loads. The terminal window can be closed afterwards.
-
-To start WisperAnk from Launchpad or Spotlight like any other app instead, run
-`./build_app.sh --install` once. That copies it into `/Applications`.
 
 ---
 
-## Grant permissions
+## First launch: allow permissions
 
-macOS will ask for three permissions. All three are needed:
+macOS protects the microphone and keyboard, so WisperAnk needs your OK for three things. On
+first launch a **Set up WisperAnk** window lists them; click each button and allow it:
 
-| Permission | Why it's needed | If it's missing |
+| Permission | Why it's needed | Without it |
 |---|---|---|
 | **Microphone** | to hear you | recordings are silent ("No speech detected") |
-| **Input Monitoring** | to notice the `Option+D` hotkey | pressing the hotkey does nothing |
+| **Input Monitoring** | to notice the `⌥D` hotkey | pressing the hotkey does nothing |
 | **Accessibility** | to type the text into other apps | transcription works but no text appears |
 
-**Who gets the permission?** macOS grants it to the app that *launched* WisperAnk:
+For Input Monitoring and Accessibility, macOS opens **System Settings**. Switch **WisperAnk**
+on there; macOS may ask for your Mac password. Then click **Restart WisperAnk** in the setup
+window. The window shows ✅ next to each permission once it's granted.
 
-- started with `./start_dictation.sh` → your **terminal app** (Terminal, iTerm2, VS Code, …)
-- opened from Finder, Launchpad or the Dock → **WisperAnk**
+You can reopen the window at any time from the menu bar: **🎙️ → Permissions…**. While
+something is missing, the menu bar icon shows ⚠️.
 
-If a prompt didn't appear or you clicked "Don't Allow":
-
-1. Open **System Settings → Privacy & Security**.
-2. Open **Microphone**, **Input Monitoring** and **Accessibility** in turn.
-3. Switch on the right app. If it isn't listed, click **+** and add it
-   (Terminal is in `/Applications/Utilities`).
-4. Quit WisperAnk (menu bar 🎙️ → Quit) and start it again. Permissions only take effect
-   on restart.
-
-> Already switched on but still not working? Select the entry, remove it with **–**,
-> add it again, and restart WisperAnk. This happens after the app is rebuilt or Homebrew
-> upgrades Python, because macOS then treats it as a new app.
+> **"It's switched on in System Settings, but WisperAnk still shows ⚠️."** That entry belongs
+> to an older copy of the app (macOS forgets permissions whenever an unsigned app is updated).
+> Click **Reset permissions** in the setup window and allow them again when asked.
 
 ---
 
 ## Using it
 
 1. Click where you want the text to go.
-2. **Hold `Option+D`**. You hear a *tink* and the menu bar icon turns 🔴.
+2. **Hold `⌥D`.** You hear a *tink* and the menu bar icon turns 🔴.
 3. Speak.
-4. **Release.** You hear a *pop*. The text is typed a moment later.
+4. **Release.** You hear a *pop*, the icon shows 💬 while it transcribes, and the text is typed.
 
-| Action | Default shortcut |
+| Menu bar icon | Meaning |
 |---|---|
-| Record (push-to-talk) | hold `Option+D` |
-| Retype the last transcription | `Cmd+Shift+V` |
-| Open Settings | menu bar 🎙️ → **Settings…**, or click the Dock icon |
-| Quit | menu bar 🎙️ → **Quit**, Dock icon → **Quit**, or `./stop_dictation.sh` |
+| 🎙️ | Ready |
+| 🔴 | Recording |
+| 💬 | Transcribing |
+| ⏳ | Loading the speech model (the first time, it downloads it) |
+| ⚠️ | Needs your attention. Click it to see what's wrong. |
+
+The first line of the menu always says what WisperAnk is doing, or what went wrong (for
+example *"No speech detected. Check the microphone…"*).
+
+| Action | How |
+|---|---|
+| Record (push-to-talk) | hold `⌥D` |
+| Retype the last transcription | `⌃⌥V` (Control+Option+V) |
+| Settings | menu bar 🎙️ → **Settings…**, or click WisperAnk in the Dock |
+| Start automatically when you log in | menu bar 🎙️ → **Start at Login** |
+| Quit | menu bar 🎙️ → **Quit WisperAnk** |
+| Start again later | open **WisperAnk** from Spotlight, Launchpad or `~/Applications` |
 
 **Toggle mode.** If holding keys during long sentences is tiring, choose menu bar 🎙️ →
-*Recording Mode*: press `Option+D` once to start and again to stop.
+*Recording Mode*: then press `⌥D` once to start and again to stop.
+
+**If you switch apps while text is being typed,** WisperAnk stops typing so the rest
+doesn't land in the wrong window. Press `⌃⌥V` in the right place to type it again.
 
 **Tips for good results**
 
@@ -193,9 +149,9 @@ If a prompt didn't appear or you clicked "Don't Allow":
 
 ## Settings
 
-Open **menu bar 🎙️ → Settings…**, change what you need, and press **Save**. Settings are stored
-in `~/.whisper_dictation/config.json` and apply immediately. Choosing a larger model
-downloads it on Save, which can take a while.
+Open **menu bar 🎙️ → Settings…**, change what you need, and press **Save**. Changes apply
+immediately and are remembered (in `~/.whisper_dictation/config.json`). Choosing a larger
+model downloads it when you press Save, which can take a while.
 
 | Setting | What it does |
 |---|---|
@@ -205,13 +161,14 @@ downloads it on Save, which can take a while.
 | **Translate to English** | Speak any language, get English text |
 | **Target language** | Translate English output into another language ([needs an extra](#optional-extras)) |
 | **Grammar engine** | Optional grammar correction ([needs an extra](#optional-extras)) |
-| **Remove fillers** | Strips "um", "uh" and similar filler words. See the [note below](#words-like-like-or-right-disappear) |
+| **Remove fillers** | Removes hesitation sounds: "um", "uh", "erm", "hmm". Real words like "like" or "well" are kept. |
 | **Hotwords** | Comma-separated names and terms to help recognition |
 | **Dictionary** | Opens your [personal dictionary](#personal-dictionary) |
+| **Snippets** | Opens your [snippets](#snippets) file |
 | **Audio feedback** | Start/stop sounds |
 | **Record hotkey** | e.g. `alt+d`, `ctrl+shift`, `cmd+alt+r`. Modifiers: `cmd`, `shift`, `ctrl`, `alt` (Option) |
 | **Recording mode** | `push_to_talk` (hold) or `toggle` (press to start, press to stop) |
-| **Replay hotkey** | Retypes the last transcription. Default `cmd+shift+v` |
+| **Replay hotkey** | Retypes the last transcription. Default `ctrl+alt+v` |
 
 ### Choosing a model
 
@@ -227,8 +184,8 @@ On Apple Silicon, `small` is a good balance.
 
 ### Personal dictionary
 
-Fix words Whisper keeps mishearing. Open it from **Settings → Open dictionary file…**, or edit
-`~/.whisper_dictation/dictionary.txt` in any editor. Write one `heard=correct` entry per line:
+Fix words Whisper keeps mishearing. Open it from **Settings → Open dictionary file…** and write
+one `heard=correct` entry per line:
 
 ```
 # heard=correct
@@ -237,39 +194,34 @@ get hub=GitHub
 ```
 
 Matching ignores case and only replaces whole words. The correct spellings are also passed to
-Whisper as hints. After editing, press **Save** in Settings to reload the file.
+Whisper as hints. Press **Save** in Settings after editing.
 
 ### Snippets
 
-Say a trigger phrase (or "insert" plus the trigger) to type a block of text. Add them to the
-`"snippets"` section of `~/.whisper_dictation/config.json`, then restart:
+Say a trigger word (or "insert" plus the trigger) to type a block of text. Open the file from
+**Settings → Open snippets file…** and write one `trigger=text` per line, using `\n` for a
+line break:
 
-```json
-"snippets": {
-  "signature": "Best regards,\nJane Doe",
-  "address": "1 Main Street, Springfield"
-}
 ```
+signature=Best regards,\nJane Doe
+address=1 Main Street, Springfield
+```
+
+Press **Save** in Settings after editing.
 
 ### Command-line options
 
-Everything in Settings can also be set when starting from a terminal, e.g.
-`./start_dictation.sh --model small --recording-mode toggle`.
-Run `./venv/bin/python dictation.py --help` for the full list.
-
-> **Heads-up:** passing any option except `--no-gui` makes that run **ignore your saved
-> Settings completely**. Every other setting falls back to its default, and nothing is saved.
-> Use the Settings window for permanent changes.
-
-Other useful flags: `--no-gui` runs in the terminal without a menu bar icon;
-`--snippets-file FILE` loads snippets from a `trigger=text` file;
-`--dictionary-file FILE` uses a different dictionary.
+When starting from a terminal you can override settings for that run, e.g.
+`./start_dictation.sh --model small`. Options are applied on top of your saved settings.
+Run `~/.wisperank/venv/bin/python ~/.wisperank/dictation.py --help` for the full list.
+`--no-gui` runs WisperAnk in the terminal without the menu bar icon.
 
 ---
 
 ## Optional extras
 
 Each of these needs one extra install step. Do it, then select the feature in Settings.
+The commands assume the default install location `~/.wisperank`.
 
 **Grammar correction: LanguageTool** (rule-based, fast). Needs Java; it downloads about
 250 MB the first time it's used.
@@ -281,113 +233,94 @@ brew install openjdk
 **Grammar correction: Gramformer** (AI-based, slower, ~1 GB including PyTorch):
 
 ```bash
-./venv/bin/pip install -U git+https://github.com/PrithivirajDamodaran/Gramformer.git
+~/.wisperank/venv/bin/pip install -U git+https://github.com/PrithivirajDamodaran/Gramformer.git
 ```
 
 **Translation from English into another language** (Argos Translate, offline). Each
 language pack (~100 MB) downloads the first time it's used.
 
 ```bash
-./venv/bin/pip install argostranslate
+~/.wisperank/venv/bin/pip install argostranslate
 ```
 
 ---
 
 ## Troubleshooting
 
-**First step for almost everything:** look at the log.
+**Start with the menu bar.** The first line of the 🎙️ menu says what's wrong. For more
+detail, choose **🎙️ → Open Log**.
 
-```bash
-tail -f dictation.log
-```
+#### The menu bar icon shows ⚠️ "Needs permission"
+Choose **🎙️ → Permissions…** and allow what's listed. If a permission is already switched on
+in System Settings but still shows ⚠️, click **Reset permissions** and allow it again
+(see [above](#first-launch-allow-permissions)).
 
 #### Pressing the hotkey does nothing
-- **Input Monitoring** permission is missing or stale. The log shows
-  *"No keyboard events received"*. Fix it as described under [Grant permissions](#grant-permissions)
-  (remove the entry, add it again, restart).
-- **Secure Input is on.** While a password field is focused, or an app such as a password
-  manager or iTerm2's *Secure Keyboard Entry* holds Secure Input, macOS blocks all hotkey apps.
-  Leave the password field or quit that app. If it stays stuck, lock and unlock the screen.
-- `Option+D` typed `∂`: the hotkey wasn't recognised. See the two points above.
+- Check the menu for a permission warning (Input Monitoring).
+- **"Hotkey blocked by Secure Input"**: while a password field is focused, or an app such as a
+  password manager or a terminal's *Secure Keyboard Entry* holds Secure Input, macOS blocks
+  all hotkey apps. Leave the password field or quit that app. If it stays stuck, lock and
+  unlock the screen.
+- Another app may use the same shortcut. Pick a different **Record hotkey** in Settings.
 
 #### Recording works, but no text appears
-- **Accessibility** permission is missing. The log says so. Grant it and restart.
+- Accessibility permission is missing (the menu says so).
 - Make sure a text field had focus when you released the hotkey.
 
-#### "No speech detected" or the text is empty
-- **Microphone** permission is missing, or the wrong input device is selected. Check
+#### "No speech detected"
+- Microphone permission is missing, or the wrong input device is selected. Check
   **System Settings → Sound → Input**. The macOS microphone indicator stays on while
   WisperAnk runs; that's expected.
 
-#### Words like "like" or "right" disappear
-*Remove fillers* currently also strips words that are sometimes meaningful ("like", "right",
-"well", "actually", "basically", "literally", "kind of", "sort of", "I mean", "you know",
-"you see").
-If that bothers you, turn off **Remove fillers** in Settings.
-
-#### `Cmd+Shift+V` types my last dictation
-That's the replay hotkey. Many apps use the same shortcut for "paste without formatting".
-Pick a different **Replay hotkey** in Settings (e.g. `ctrl+alt+v`).
-
-#### It stopped working after `brew upgrade`
-Run `./stop_dictation.sh` and `./start_dictation.sh`. The start script notices the change and
-rebuilds the app. Then re-grant the permissions (remove and re-add the entries).
-
-#### `install.sh` says no compatible Python was found
-Run `brew install python@3.13`, then `./install.sh` again. Python from pyenv, conda or uv
-also works, but then the Dock app can't be built; run it with
-`./venv/bin/python dictation.py` instead.
+#### The installer says no compatible Python was found
+Install [Homebrew](https://brew.sh) and run the install line again. It installs Python for you.
 
 #### Installation fails while building `pyobjc-core`
-The environment was created with Apple's Python 3.9. Delete it with `rm -rf venv` and run
-`./install.sh`.
+The environment was created with Apple's old Python 3.9. Run `rm -rf ~/.wisperank/venv` and
+run the install line again.
+
+#### WisperAnk asks for permissions again after an update
+Expected: WisperAnk isn't signed with a paid Apple developer certificate, so macOS treats each
+updated version as a new app. Allow the permissions once more.
 
 #### Transcription is slow
-Choose a smaller model in Settings. Make sure the terminal isn't running under Rosetta:
-`uname -m` should print `arm64` on Apple Silicon.
+Choose a smaller model in Settings. On Apple Silicon, make sure Terminal isn't running under
+Rosetta when you install (`uname -m` should print `arm64`).
 
-#### Model download fails
-Check your internet connection and free disk space, then clear the partial download and
-restart:
+#### "Couldn't download the speech model"
+Check your internet connection and free disk space. WisperAnk retries on your next dictation.
+To clear a broken download:
 ```bash
 rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*
 ```
 
 #### The app is frozen
-Get a stack dump of every thread into the log, then restart:
+Choose **🎙️ → Restart WisperAnk**. If the menu doesn't respond:
 ```bash
-kill -USR1 $(cat dictation.pid)
-./stop_dictation.sh && ./start_dictation.sh
+kill -USR1 $(cat ~/.whisper_dictation/wisperank.pid)   # writes a diagnostic dump to the log
+~/.wisperank/stop_dictation.sh && open ~/Applications/WisperAnk.app
 ```
 
 Still stuck? [Open an issue](https://github.com/a2ankitrai/whisper-ank/issues) and include
-the last 50 lines of `dictation.log`.
+the last 50 lines of the log (**🎙️ → Open Log**).
 
 ---
 
 ## Updating and uninstalling
 
-**Update**
+**Update:** quit WisperAnk, then run the [install line](#install) again (or `./install.sh` in
+your clone after `git pull`). macOS may ask for the permissions again.
+
+**Uninstall:**
 
 ```bash
-./stop_dictation.sh
-git pull
-./install.sh
-./start_dictation.sh
-```
-
-**Uninstall**
-
-```bash
-./stop_dictation.sh
-rm -rf /Applications/WisperAnk.app                          # if you used --install
-rm -rf ~/.whisper_dictation                                 # settings and dictionary
+~/.wisperank/stop_dictation.sh
+tccutil reset All local.wisperank                          # its permission entries
+rm -rf ~/Applications/WisperAnk.app ~/.wisperank          # the app
+rm -rf ~/.whisper_dictation                                # settings, dictionary, snippets
+rm -f  ~/Library/LaunchAgents/local.wisperank.plist        # "Start at Login"
 rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*   # speech models
-cd .. && rm -rf whisper-ank                                 # the app itself
 ```
-
-Then remove WisperAnk (or your terminal) from the Microphone, Input Monitoring and
-Accessibility lists in **System Settings → Privacy & Security**.
 
 ---
 
@@ -395,43 +328,50 @@ Accessibility lists in **System Settings → Privacy & Security**.
 
 - Audio is recorded only while the hotkey is active. It is transcribed on your Mac and
   then deleted.
-- WisperAnk only connects to the internet to download speech models (from Hugging Face), and,
-  if you enable them, LanguageTool or Argos language packs.
-- Your last 10 transcriptions are kept in memory for the replay hotkey and are gone when
-  you quit. Transcriptions are also written to `dictation.log` in the app folder. Delete
-  that file whenever you like.
+- WisperAnk only connects to the internet to download speech models (from Hugging Face),
+  and LanguageTool or Argos language packs if you enable them.
+- What you dictate is **not** written to the log; only its length is. The last 10
+  transcriptions are kept in memory for the replay hotkey and are gone when you quit.
+  (For debugging, start it with `WISPERANK_LOG_TEXT=1` to log the text.)
+- The log (`dictation.log` in the install folder) holds status messages only and starts over
+  when it reaches 5 MB.
 
 ---
 
 ## Development
 
 ```bash
-./install.sh --skip-model
+git clone https://github.com/a2ankitrai/whisper-ank.git && cd whisper-ank
+./install.sh --skip-model --no-start
 ./venv/bin/python -m pytest                       # run the test suite
-./venv/bin/python -m pytest --cov=whisper_dictation
 ./venv/bin/python dictation.py --no-gui           # run in the foreground with console output
 ```
 
 How it works: `pynput` watches for the hotkey → `sounddevice` records 16 kHz audio →
 `faster-whisper` transcribes it → text processors (dictionary, filler removal, snippets,
 grammar, translation) clean it up → macOS `CGEvent`s type it into the focused app.
-The menu bar app uses `rumps` and the Settings window uses AppKit via PyObjC.
+The menu bar app uses `rumps`; the setup and Settings windows use AppKit via PyObjC.
+`build_app.sh` wraps the environment's Python in `WisperAnk.app` so macOS shows the app's
+own name in the Dock and in permission prompts.
 
 ```
 whisper_dictation/
-├── cli.py               command-line entry point
-├── dictation_app.py     hotkey handling, recording, processing pipeline
-├── menu_bar_app.py      menu bar icon and menu
-├── settings_window.py   native Settings window (settings_form.py: its validation)
-├── config.py            settings model; config_store.py saves it as JSON
-├── keyboard.py          hotkey matching and a self-healing keyboard listener
-├── audio_recorder.py    microphone capture
-├── transcriber.py       faster-whisper wrapper
-├── text_processors.py   dictionary, filler removal, snippets
-├── grammar_corrector.py LanguageTool / Gramformer
-├── translator.py        Argos Translate
-├── text_typer.py        types text via CGEvents
-└── app_identity.py      Dock name, icon and menu
+├── cli.py                 command-line entry point
+├── dictation_app.py       hotkey handling, recording, processing queue, status
+├── menu_bar_app.py        menu bar icon and menu
+├── permissions.py         check / request / reset macOS permissions
+├── permissions_window.py  the "Set up WisperAnk" window
+├── settings_window.py     native Settings window (settings_form.py: its validation)
+├── config.py              settings model; config_store.py saves it as JSON
+├── login_item.py          "Start at Login"
+├── keyboard.py            hotkey matching and a self-healing keyboard listener
+├── audio_recorder.py      microphone capture
+├── transcriber.py         faster-whisper wrapper (loads the model in the background)
+├── text_processors.py     dictionary, filler removal, snippets
+├── grammar_corrector.py   LanguageTool / Gramformer
+├── translator.py          Argos Translate
+├── text_typer.py          types text via CGEvents
+└── app_identity.py        Dock name, icon and menu
 ```
 
 Contributions are welcome. Please run the tests before opening a pull request.

@@ -21,7 +21,7 @@ def _base_fields(**overrides) -> dict:
         "audio_feedback": True,
         "hotkey": "alt+d",
         "recording_mode": "push_to_talk",
-        "replay_hotkey": "cmd+shift+v",
+        "replay_hotkey": "ctrl+alt+v",
     }
     fields.update(overrides)
     return fields

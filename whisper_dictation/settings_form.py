@@ -35,6 +35,7 @@ def build_config_from_fields(fields: dict, base: DictationConfig) -> DictationCo
         hotwords=[h.strip() for h in fields["hotwords"].split(",") if h.strip()],
         snippets=dict(base.snippets),
         dictionary_path=base.dictionary_path,
+        snippets_path=base.snippets_path,
         audio_feedback=fields["audio_feedback"],
         recording_mode=fields["recording_mode"],
     )
@@ -42,5 +43,5 @@ def build_config_from_fields(fields: dict, base: DictationConfig) -> DictationCo
         fields["hotkey"]
     )
     config.replay_hotkey = DictationConfig._parse_replay_hotkey(fields["replay_hotkey"])
-    config.reload_dictionary(strict=True)
+    config.reload_user_files(strict=True)
     return config

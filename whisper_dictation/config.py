@@ -10,6 +10,14 @@ from pathlib import Path
 from .keyboard import KEY_CODES, MODIFIER_FLAG_MASKS
 
 DEFAULT_DICTIONARY_PATH = Path.home() / ".whisper_dictation" / "dictionary.txt"
+DEFAULT_SNIPPETS_PATH = Path.home() / ".whisper_dictation" / "snippets.txt"
+
+_SNIPPETS_TEMPLATE = """\
+# Snippets: say the trigger (or "insert" + trigger) to type the text.
+# One trigger=text per line; write \\n for a line break. Example:
+# signature=Best regards,\\nJane Doe
+# address=1 Main Street, Springfield
+"""
 
 _DICTIONARY_TEMPLATE = """\
 # Personal dictionary: one heard=correct per line (or comma-separated).
@@ -22,10 +30,19 @@ _DICTIONARY_TEMPLATE = """\
 
 def ensure_dictionary_file(path: str) -> Path:
     """Create the dictionary file (with a short template) if it doesn't exist."""
+    return _ensure_file(path, _DICTIONARY_TEMPLATE)
+
+
+def ensure_snippets_file(path: str) -> Path:
+    """Create the snippets file (with a short template) if it doesn't exist."""
+    return _ensure_file(path, _SNIPPETS_TEMPLATE)
+
+
+def _ensure_file(path: str, template: str) -> Path:
     file = Path(path).expanduser()
     if not file.exists():
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(_DICTIONARY_TEMPLATE)
+        file.write_text(template)
     return file
 
 
@@ -54,10 +71,14 @@ class DictationConfig:
     # Personal dictionary: mis-heard spelling -> correct word. Loaded from
     # `dictionary_path` (one heard=correct per line), never stored in config.json.
     dictionary: dict[str, str] = field(default_factory=dict)
-    dictionary_path: str = str(DEFAULT_DICTIONARY_PATH)
+    dictionary_path: str = field(default_factory=lambda: str(DEFAULT_DICTIONARY_PATH))
 
-    # Snippets (voice shortcuts)
+    # Snippets (voice shortcuts): `snippets` is kept in config.json (older
+    # setups, --snippets-file); `file_snippets` is loaded from
+    # `snippets_path` and, like the dictionary, never stored in config.json.
     snippets: dict[str, str] = field(default_factory=dict)
+    file_snippets: dict[str, str] = field(default_factory=dict)
+    snippets_path: str = field(default_factory=lambda: str(DEFAULT_SNIPPETS_PATH))
 
     # Audio feedback
     audio_feedback: bool = True
@@ -73,7 +94,7 @@ class DictationConfig:
 
     # Hotkey that retypes the most recent transcription; (modifiers, key)
     replay_hotkey: tuple[frozenset[str], str] = field(
-        default_factory=lambda: (frozenset({"cmd", "shift"}), "v")
+        default_factory=lambda: (frozenset({"ctrl", "alt"}), "v")
     )
 
     @classmethod
@@ -103,7 +124,7 @@ class DictationConfig:
 
         if getattr(args, "dictionary_file", None):
             config.dictionary_path = args.dictionary_file
-        config.reload_dictionary()
+        config.reload_user_files()
 
         # Load snippets from file if provided
         if args.snippets_file:
@@ -241,6 +262,15 @@ class DictationConfig:
             entries[heard.lower()] = correct
         return entries
 
+    @property
+    def all_snippets(self) -> dict[str, str]:
+        return {**self.snippets, **self.file_snippets}
+
+    def reload_user_files(self, strict: bool = False) -> None:
+        """Re-read the dictionary and snippets files (see reload_dictionary)."""
+        self.reload_dictionary(strict=strict)
+        self.file_snippets = self._load_snippets(self.snippets_path, warn_missing=False)
+
     def reload_dictionary(self, strict: bool = False) -> None:
         """Re-read `dictionary_path`. A missing default file is not an error.
 
@@ -257,7 +287,7 @@ class DictationConfig:
             return
         self.dictionary = self._load_dictionary(
             self.dictionary_path,
-            warn_missing=self.dictionary_path != str(DEFAULT_DICTIONARY_PATH),
+            warn_missing=Path(self.dictionary_path) != DEFAULT_DICTIONARY_PATH,
         )
 
     @classmethod
@@ -274,18 +304,19 @@ class DictationConfig:
         return {}
 
     @staticmethod
-    def _load_snippets(path: str) -> dict[str, str]:
-        """Load snippets from a file (format: trigger=text per line)."""
+    def _load_snippets(path: str, warn_missing: bool = True) -> dict[str, str]:
+        """Load snippets from a file (trigger=text per line, \\n = line break)."""
         snippets = {}
         try:
-            with open(path, "r") as f:
+            with open(Path(path).expanduser(), "r") as f:
                 for line in f:
                     line = line.strip()
                     if line and "=" in line and not line.startswith("#"):
                         trigger, text = line.split("=", 1)
-                        snippets[trigger.strip().lower()] = text.strip()
+                        snippets[trigger.strip().lower()] = text.strip().replace("\\n", "\n")
         except FileNotFoundError:
-            print(f"⚠️  Snippets file not found: {path}", file=sys.stderr)
+            if warn_missing:
+                print(f"⚠️  Snippets file not found: {path}", file=sys.stderr)
         except (OSError, UnicodeDecodeError) as e:
             print(f"⚠️  Could not read snippets file {path}: {e}", file=sys.stderr)
         return snippets

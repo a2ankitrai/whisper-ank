@@ -1,33 +1,115 @@
-"""Tests for cli.py's pure config-source-selection logic."""
+"""Tests for cli.py: command-line options layered on top of saved settings."""
 
 from pathlib import Path
 
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import argparse
 
-class TestConfigFlagsPassed:
-    """Tests for _config_flags_passed()."""
+import pytest
 
-    def test_no_args_returns_false(self):
-        from whisper_dictation.cli import _config_flags_passed
 
-        assert _config_flags_passed(["dictation.py"]) is False
+def _parser():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", "-m", default="base")
+    parser.add_argument("--language", "-l", default="en")
+    parser.add_argument("--translate", "-t", action="store_true")
+    parser.add_argument("--keep-fillers", action="store_true")
+    parser.add_argument("--hotkey", default="alt+d")
+    parser.add_argument("--no-gui", action="store_true")
+    return parser
 
-    def test_no_gui_alone_returns_false(self):
-        from whisper_dictation.cli import _config_flags_passed
 
-        assert _config_flags_passed(["dictation.py", "--no-gui"]) is False
+class TestExplicitArgs:
+    def test_only_typed_options_are_returned(self):
+        from whisper_dictation.cli import explicit_args
 
-    def test_model_flag_returns_true(self):
-        from whisper_dictation.cli import _config_flags_passed
+        assert explicit_args(_parser(), []) == {}
+        assert explicit_args(_parser(), ["-m", "small", "--translate"]) == {
+            "model": "small",
+            "translate": True,
+        }
 
-        assert _config_flags_passed(["dictation.py", "--model", "small"]) is True
+    def test_no_gui_is_reported_but_ignored_by_overrides(self, tmp_path):
+        from whisper_dictation.cli import apply_cli_overrides, explicit_args
+        from whisper_dictation.config import DictationConfig
 
-    def test_no_gui_plus_another_flag_returns_true(self):
-        from whisper_dictation.cli import _config_flags_passed
+        saved = DictationConfig(model_size="small", dictionary_path=str(tmp_path / "d.txt"))
+        merged = apply_cli_overrides(saved, explicit_args(_parser(), ["--no-gui"]))
+        assert merged == saved
 
-        assert (
-            _config_flags_passed(["dictation.py", "--no-gui", "--recording-mode", "toggle"])
-            is True
+
+class TestApplyCliOverrides:
+    def _saved(self, tmp_path, **kw):
+        from whisper_dictation.config import DictationConfig
+
+        return DictationConfig(dictionary_path=str(tmp_path / "d.txt"), **kw)
+
+    def test_keeps_saved_settings_that_were_not_overridden(self, tmp_path):
+        from whisper_dictation.cli import apply_cli_overrides
+
+        saved = self._saved(tmp_path, model_size="small", recording_mode="toggle",
+                            hotwords=["GitHub"])
+        merged = apply_cli_overrides(saved, {"model": "tiny"})
+
+        assert merged.model_size == "tiny"
+        assert merged.recording_mode == "toggle"
+        assert merged.hotwords == ["GitHub"]
+
+    def test_flags_map_onto_config_fields(self, tmp_path):
+        from whisper_dictation.cli import apply_cli_overrides
+
+        merged = apply_cli_overrides(self._saved(tmp_path), {
+            "keep_fillers": True,
+            "no_audio_feedback": True,
+            "multilingual": True,
+            "hotkey": "ctrl+shift",
+            "replay_hotkey": "cmd+alt+r",
+            "hotwords": "OpenAI, Whisper",
+        })
+
+        assert merged.remove_fillers is False
+        assert merged.audio_feedback is False
+        assert merged.multilingual is True and merged.language is None
+        assert merged.hotkey == {"ctrl", "shift"} and merged.hotkey_key is None
+        assert merged.replay_hotkey == (frozenset({"cmd", "alt"}), "r")
+        assert merged.hotwords == ["OpenAI", "Whisper"]
+
+    def test_invalid_hotkey_raises(self, tmp_path):
+        from whisper_dictation.cli import apply_cli_overrides
+
+        with pytest.raises(ValueError):
+            apply_cli_overrides(self._saved(tmp_path), {"hotkey": "hyper+d"})
+
+    def test_snippets_file_adds_to_saved_snippets(self, tmp_path):
+        from whisper_dictation.cli import apply_cli_overrides
+
+        f = tmp_path / "s.txt"
+        f.write_text("addr=1 Main St\n")
+        merged = apply_cli_overrides(
+            self._saved(tmp_path, snippets={"sig": "Best"}), {"snippets_file": str(f)}
         )
+        assert merged.snippets == {"sig": "Best", "addr": "1 Main St"}
+
+
+class TestSingleInstance:
+    def test_ignores_stale_pid_file(self, tmp_path, monkeypatch):
+        from whisper_dictation import cli
+
+        pid_file = tmp_path / "wisperank.pid"
+        pid_file.write_text("999999")  # no such process
+        monkeypatch.setattr(cli, "PID_FILE", pid_file)
+        assert cli._running_pid() is None
+
+    def test_ignores_own_pid_and_garbage(self, tmp_path, monkeypatch):
+        import os
+
+        from whisper_dictation import cli
+
+        pid_file = tmp_path / "wisperank.pid"
+        monkeypatch.setattr(cli, "PID_FILE", pid_file)
+        pid_file.write_text(str(os.getpid()))
+        assert cli._running_pid() is None
+        pid_file.write_text("not a pid")
+        assert cli._running_pid() is None

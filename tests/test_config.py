@@ -379,11 +379,11 @@ class TestDictationConfigReplayHotkey:
     """Tests for the replay hotkey default/custom values and parsing."""
 
     def test_default_replay_hotkey(self):
-        """Should default to cmd+shift+v."""
+        """Should default to ctrl+alt+v (cmd+shift+v is 'paste plain text' in many apps)."""
         from whisper_dictation.config import DictationConfig
 
         config = DictationConfig()
-        assert config.replay_hotkey == (frozenset({"cmd", "shift"}), "v")
+        assert config.replay_hotkey == (frozenset({"ctrl", "alt"}), "v")
 
     def test_parses_replay_hotkey_from_args(self):
         """Should parse a custom replay hotkey from CLI args."""
@@ -492,7 +492,7 @@ class TestDictationConfigJsonRoundTrip:
         assert restored.model_size == "tiny"
         assert restored.hotkey == {"alt"}
         assert restored.hotkey_key == "d"
-        assert restored.replay_hotkey == (frozenset({"cmd", "shift"}), "v")
+        assert restored.replay_hotkey == (frozenset({"ctrl", "alt"}), "v")
 
 
 class TestDictationConfigLoadSnippets:
@@ -610,3 +610,30 @@ class TestRecordHotkeyParsing:
 
         restored = DictationConfig.from_json_dict({"hotkey": ["cmd", "shift"]})
         assert restored.hotkey_key is None
+
+
+class TestSnippetsFile:
+    def test_file_snippets_merge_over_config_snippets(self, tmp_path):
+        from whisper_dictation.config import DictationConfig
+
+        f = tmp_path / "s.txt"
+        f.write_text("# comment\nsig=Best,\\nJane\nAddr = 1 Main St\n")
+        config = DictationConfig(snippets={"sig": "old", "x": "y"}, snippets_path=str(f))
+        config.reload_user_files()
+
+        assert config.file_snippets == {"sig": "Best,\nJane", "addr": "1 Main St"}
+        assert config.all_snippets == {"sig": "Best,\nJane", "x": "y", "addr": "1 Main St"}
+        assert "file_snippets" not in config.to_json_dict()
+
+    def test_missing_snippets_file_is_fine(self, tmp_path):
+        from whisper_dictation.config import DictationConfig
+
+        config = DictationConfig(snippets_path=str(tmp_path / "none.txt"))
+        config.reload_user_files()
+        assert config.file_snippets == {}
+
+    def test_ensure_snippets_file_writes_template(self, tmp_path):
+        from whisper_dictation.config import ensure_snippets_file
+
+        path = ensure_snippets_file(str(tmp_path / "a" / "snippets.txt"))
+        assert "trigger=text" in path.read_text()

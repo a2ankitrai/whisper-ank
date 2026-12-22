@@ -16,30 +16,53 @@ class TextProcessor(ABC):
 
 
 class FillerRemover(TextProcessor):
-    """Removes filler words from transcribed text."""
+    """Removes hesitation sounds ("um", "uh", "hmm") from transcribed text.
 
-    # Common filler words and phrases
-    FILLERS = [
-        r"\b(um+|uh+|er+|ah+|eh+|hm+|hmm+)\b",
-        r"\b(you know|i mean|like|basically|actually|literally|right)\b",
-        r"\b(sort of|kind of|you see|well)\b",
-    ]
+    Only pure hesitation sounds are removed. Words that are *sometimes*
+    fillers ("like", "right", "well", "actually", "you know") carry meaning
+    far too often ("I like it", "turn right") to strip blindly.
+    """
 
-    def __init__(self):
-        # Compile patterns for efficiency (case-insensitive)
-        self.patterns = [re.compile(p, re.IGNORECASE) for p in self.FILLERS]
+    # A hesitation sound plus the punctuation that usually trails it.
+    _FILLER = re.compile(
+        r"(?<![\w'-])(?:um+|uh+|uhm+|erm+|ah+|eh+|hm+|mm+)(?![\w'-])(\s*[,.!?]?)",
+        re.IGNORECASE,
+    )
+    _SENTENCE_START = re.compile(r"(?:^|[.!?])\s*$")
 
     def process(self, text: str) -> str:
-        """Remove filler words from text."""
+        """Remove hesitation sounds and tidy the punctuation they leave behind."""
         if not text:
             return text
 
-        result = text
-        for pattern in self.patterns:
-            result = pattern.sub("", result)
+        out = ""
+        pos = 0
+        capitalize_next = False
+        for match in self._FILLER.finditer(text):
+            out += text[pos:match.start()]
+            pos = match.end()
+            trailing = match.group(1).strip()
+            if self._SENTENCE_START.search(out):
+                # "Hmm. Okay" / "Um, so": drop it with its punctuation and
+                # keep the sentence capitalised if it was.
+                capitalize_next = capitalize_next or match.group(0)[:1].isupper()
+            elif trailing in ".!?":
+                # "I said um." keeps its full stop.
+                out = out.rstrip() + trailing + " "
+            else:
+                out += " "
+        out += text[pos:]
 
-        # Clean up multiple spaces and trim
-        result = re.sub(r"\s+", " ", result).strip()
+        result = re.sub(r"\s+", " ", out)
+        result = re.sub(r"\s+([,.!?;:])", r"\1", result)  # "so ," -> "so,"
+        result = re.sub(r",(?:\s*,)+", ",", result)  # ", ," -> ","
+        result = result.strip(" ,")
+        if capitalize_next:
+            result = re.sub(
+                r"(^|[.!?]\s+)([a-z])",
+                lambda m: m.group(1) + m.group(2).upper(),
+                result,
+            )
         return result
 
 

@@ -30,7 +30,7 @@ from AppKit import (
 )
 from PyObjCTools import AppHelper
 
-from .config import ensure_dictionary_file
+from .config import ensure_dictionary_file, ensure_snippets_file
 from .config_store import ConfigStore
 from .dictation_app import DictationApp
 from .settings_form import build_config_from_fields
@@ -40,7 +40,7 @@ ROW_HEIGHT = 30
 LABEL_WIDTH = 150
 FIELD_X = LABEL_WIDTH + 20
 FIELD_WIDTH = WINDOW_WIDTH - FIELD_X - 20
-NUM_ROWS = 15
+NUM_ROWS = 16
 
 GRAMMAR_ENGINE_CHOICES = ["none", "languagetool", "gramformer"]
 RECORDING_MODE_CHOICES = ["push_to_talk", "toggle"]
@@ -189,6 +189,17 @@ class SettingsWindow(NSObject):
         content.addSubview_(dictionary_button)
         self.dictionary_button = dictionary_button
         y -= ROW_HEIGHT
+        self._add_label(content, y, "Snippets")
+        snippets_button = NSButton.alloc().initWithFrame_(
+            NSMakeRect(FIELD_X, y, FIELD_WIDTH, 24)
+        )
+        snippets_button.setTitle_("Open snippets file…")
+        snippets_button.setBezelStyle_(1)
+        snippets_button.setTarget_(self)
+        snippets_button.setAction_("openSnippets:")
+        content.addSubview_(snippets_button)
+        self.snippets_button = snippets_button
+        y -= ROW_HEIGHT
         self.audio_feedback_checkbox = self._add_checkbox(
             content, y, "Audio feedback", config.audio_feedback
         )
@@ -292,6 +303,13 @@ class SettingsWindow(NSObject):
         """Open the dictionary file in the default text editor (creating it
         first if needed). Edits apply the next time Save is pressed."""
         path = ensure_dictionary_file(self.dictation_app.config.dictionary_path)
+        subprocess.run(["open", "-t", str(path)], check=False)
+        self.status_field.setStringValue_("Edit the file, then press Save to apply")
+
+    def openSnippets_(self, _sender):
+        """Open the snippets file in the default text editor (creating it
+        first if needed). Edits apply the next time Save is pressed."""
+        path = ensure_snippets_file(self.dictation_app.config.snippets_path)
         subprocess.run(["open", "-t", str(path)], check=False)
         self.status_field.setStringValue_("Edit the file, then press Save to apply")
 

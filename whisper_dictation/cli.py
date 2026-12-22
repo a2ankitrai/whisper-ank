@@ -3,21 +3,109 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
+import subprocess
 import sys
+from pathlib import Path
 
 from .config import DictationConfig
 from .config_store import ConfigStore
 from .dictation_app import DictationApp
 
 
-def _config_flags_passed(argv: list[str]) -> bool:
-    """True if the user passed a config-affecting CLI flag.
+PID_FILE = Path.home() / ".whisper_dictation" / "wisperank.pid"
 
-    `--no-gui` doesn't count: it's a run-mode switch, not a config field,
-    so a bare `--no-gui` still loads the saved config file.
+
+def explicit_args(parser: argparse.ArgumentParser, argv: list[str]) -> dict:
+    """Only the options the user actually typed (no defaults)."""
+    probe = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
+    for action in parser._actions:
+        if action.option_strings and action.dest != "help":
+            kwargs = {"dest": action.dest}
+            if action.nargs == 0:
+                kwargs["action"] = "store_const"
+                kwargs["const"] = action.const
+            probe.add_argument(*action.option_strings, **kwargs)
+    return vars(probe.parse_known_args(argv)[0])
+
+
+def apply_cli_overrides(config: DictationConfig, explicit: dict) -> DictationConfig:
+    """Layer typed command-line options on top of a (saved) config.
+
+    Raises ValueError for an invalid hotkey spec.
     """
-    return any(arg != "--no-gui" for arg in argv[1:])
+    changes: dict = {}
+    simple = {
+        "model": "model_size",
+        "grammar": "grammar_engine",
+        "translate": "translate_to_english",
+        "target_language": "target_language",
+        "recording_mode": "recording_mode",
+    }
+    for arg, field in simple.items():
+        if arg in explicit:
+            changes[field] = explicit[arg]
+    if "language" in explicit:
+        changes["language"] = explicit["language"]
+    if explicit.get("multilingual"):
+        changes["multilingual"] = True
+        changes["language"] = None
+    if explicit.get("keep_fillers"):
+        changes["remove_fillers"] = False
+    if explicit.get("no_audio_feedback"):
+        changes["audio_feedback"] = False
+    if "hotwords" in explicit:
+        changes["hotwords"] = [h.strip() for h in explicit["hotwords"].split(",") if h.strip()]
+    if "hotkey" in explicit:
+        changes["hotkey"], changes["hotkey_key"] = DictationConfig._parse_record_hotkey(
+            explicit["hotkey"]
+        )
+    if "replay_hotkey" in explicit:
+        changes["replay_hotkey"] = DictationConfig._parse_replay_hotkey(explicit["replay_hotkey"])
+    if "snippets_file" in explicit:
+        changes["snippets"] = {
+            **config.snippets,
+            **DictationConfig._load_snippets(explicit["snippets_file"]),
+        }
+    if "dictionary_file" in explicit:
+        changes["dictionary_path"] = explicit["dictionary_file"]
+
+    config = dataclasses.replace(config, **changes)
+    config.reload_user_files()
+    return config
+
+
+def _running_pid() -> int | None:
+    """PID of another live WisperAnk instance, if any."""
+    try:
+        pid = int(PID_FILE.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if pid == os.getpid():
+        return None
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return None
+    command = subprocess.run(
+        ["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True
+    ).stdout
+    return pid if "dictation.py" in command or "whisper_dictation" in command else None
+
+
+def _print_permission_help() -> None:
+    """Headless mode has no setup window: report (and prompt for) what's missing."""
+    from . import permissions
+
+    missing = permissions.missing(permissions.check_all())
+    if not missing:
+        return
+    print("⚠️  Missing macOS permissions for this terminal app:")
+    for p in missing:
+        print(f"   • {p.title}: needed {p.why}")
+        permissions.request(p.key)
+    print("   Allow them in System Settings → Privacy & Security, then restart.\n")
 
 
 def main():
@@ -33,6 +121,8 @@ Examples:
   python dictation.py --target-language nl     # English → Dutch translation
   python dictation.py --hotwords "OpenAI,Whisper,GitHub"
   python dictation.py --hotkey ctrl+shift      # Custom hotkey
+
+Options apply on top of your saved Settings for this run only.
   python dictation.py --recording-mode toggle  # Press once to start/stop
   python dictation.py --no-gui                # Headless, no menu bar app
         """
@@ -133,37 +223,42 @@ Examples:
     )
     parser.add_argument(
         "--replay-hotkey",
-        default="cmd+shift+v",
+        default="ctrl+alt+v",
         help=(
             "Hotkey that retypes the most recent transcription "
-            "(default: cmd+shift+v)"
+            "(default: ctrl+alt+v)"
         ),
     )
     parser.add_argument(
         "--no-gui",
         action="store_true",
         help=(
-            "Run headless (console only), skipping the menu bar app. "
-            "Ignores the saved config file if any other flag is also passed."
+            "Run headless (console only), skipping the menu bar app."
         ),
     )
 
     args = parser.parse_args()
 
+    other = _running_pid()
+    if other:
+        print(f"⚠️  WisperAnk is already running (PID {other}). Quit it first "
+              "(menu bar 🎙️ → Quit, or ./stop_dictation.sh).")
+        sys.exit(1)
+
     try:
-        if _config_flags_passed(sys.argv):
+        config = ConfigStore().load()
+        if config is None:
             config = DictationConfig.from_args(args)
         else:
-            config = ConfigStore().load()
-            if config is None:
-                config = DictationConfig.from_args(args)
-            else:
-                config.reload_dictionary()
+            config = apply_cli_overrides(config, explicit_args(parser, sys.argv[1:]))
     except ValueError as e:
         parser.error(str(e))
 
-    print("⚠️  Requires Accessibility permissions for typing into apps.")
-    print("   System Preferences → Security & Privacy → Privacy → Accessibility\n")
+    if args.no_gui:
+        _print_permission_help()
+
+    PID_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PID_FILE.write_text(str(os.getpid()))
 
     exit_code = 0
     try:
@@ -179,6 +274,12 @@ Examples:
     except Exception as e:
         print(f"❌ Fatal error: {e}", file=sys.stderr)
         exit_code = 1
+
+    try:
+        if PID_FILE.read_text().strip() == str(os.getpid()):
+            PID_FILE.unlink()
+    except OSError:
+        pass
 
     # PortAudio's atexit handler can block forever while terminating a stream,
     # which would leave a zombie process holding the hotkey. Everything of ours

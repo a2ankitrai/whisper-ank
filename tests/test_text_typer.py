@@ -26,15 +26,17 @@ class TestTextTyperInit:
         assert typer.source == mock_source
 
     @patch("whisper_dictation.text_typer.CGEventSourceCreate")
-    def test_checks_accessibility_permission(self, mock_create_source):
-        """Should request accessibility permission on init."""
+    def test_prompts_for_accessibility_only_when_asked(self, mock_create_source):
+        """The app's permission window prompts; a bare TextTyper must not."""
         with patch(
             "whisper_dictation.text_typer._ensure_accessibility_permission"
         ) as mock_ensure:
             from whisper_dictation.text_typer import TextTyper
 
             TextTyper()
+            mock_ensure.assert_not_called()
 
+            TextTyper(prompt=True)
             mock_ensure.assert_called_once()
 
 
@@ -443,3 +445,35 @@ class TestTextTyperTypeChar:
 
         mock_set_flags.assert_any_call(mock_down, 0)
         mock_set_flags.assert_any_call(mock_up, 0)
+
+
+class TestTextTyperFocusGuard:
+    """Typing stops if the user switches apps part-way through."""
+
+    @patch("whisper_dictation.text_typer.time.sleep")
+    @patch("whisper_dictation.text_typer.CGEventPost")
+    @patch("whisper_dictation.text_typer.CGEventKeyboardSetUnicodeString")
+    @patch("whisper_dictation.text_typer.CGEventCreateKeyboardEvent")
+    @patch("whisper_dictation.text_typer.CGEventSourceCreate")
+    def test_stops_when_focus_moves(self, _src, _create, mock_set_unicode, _post, _sleep):
+        from whisper_dictation.text_typer import TextTyper
+
+        pids = iter([100, 100, 200, 200, 200])
+        with patch("whisper_dictation.text_typer._frontmost_pid", side_effect=lambda: next(pids)):
+            completed = TextTyper().type_text("x" * 35)
+
+        assert completed is False
+        # Typed the first 20 chars (checked at 10 and 20), stopped before the rest.
+        assert mock_set_unicode.call_count == 2 * 20
+
+    @patch("whisper_dictation.text_typer.time.sleep")
+    @patch("whisper_dictation.text_typer.CGEventPost")
+    @patch("whisper_dictation.text_typer.CGEventKeyboardSetUnicodeString")
+    @patch("whisper_dictation.text_typer.CGEventCreateKeyboardEvent")
+    @patch("whisper_dictation.text_typer.CGEventSourceCreate")
+    def test_completes_when_focus_stays(self, _src, _create, mock_set_unicode, _post, _sleep):
+        from whisper_dictation.text_typer import TextTyper
+
+        with patch("whisper_dictation.text_typer._frontmost_pid", return_value=100):
+            assert TextTyper().type_text("x" * 35) is True
+        assert mock_set_unicode.call_count == 2 * 35

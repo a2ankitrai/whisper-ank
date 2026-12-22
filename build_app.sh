@@ -1,17 +1,21 @@
 #!/bin/bash
-# Builds WisperAnk.app: a copy of the venv's Python inside an app bundle, so
-# the Dock shows "WisperAnk" and Finder/Launchpad get an icon.
+# Builds WisperAnk.app (in ~/Applications, so it shows up in Spotlight and
+# Launchpad): a copy of the venv's Python inside an app bundle, so macOS
+# shows "WisperAnk" in the Dock and in its permission prompts.
 #
-# Usage: ./build_app.sh            # build ./WisperAnk.app
-#        ./build_app.sh --install  # also copy it to /Applications
+# Usage: ./build_app.sh
+#        WISPERANK_APP_DIR=/some/dir ./build_app.sh   # build elsewhere
 #
-# The bundle runs this repo's code from where it is now; rebuild if you move
-# the repo or Homebrew upgrades Python.
+# The bundle runs this folder's code from where it is now; run this again
+# if you move the folder. Re-running is cheap and safe: an unchanged app is
+# left untouched, so the permissions macOS granted it stay valid.
 set -e
 cd "$(dirname "$0")"
 REPO="$PWD"
 
-APP=WisperAnk.app
+APP_DIR="${WISPERANK_APP_DIR:-$HOME/Applications}"
+APP="$APP_DIR/WisperAnk.app"
+BUNDLE_ID=local.wisperank
 
 if [ ! -x venv/bin/python ]; then
     echo "❌ No virtualenv at venv/. Run ./install.sh first." >&2
@@ -31,22 +35,27 @@ if [ ! -x "$REAL_PY" ]; then
 fi
 SITE_PACKAGES="$(./venv/bin/python -c 'import site; print(site.getsitepackages()[0])')"
 
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$REAL_PY" "$APP/Contents/MacOS/python-real"
+BUILD="$(mktemp -d)/WisperAnk.app"
+trap 'rm -rf "$(dirname "$BUILD")"' EXIT
+mkdir -p "$BUILD/Contents/MacOS" "$BUILD/Contents/Resources"
+cp "$REAL_PY" "$BUILD/Contents/MacOS/python-real"
 
 # Launcher: the bundle's main executable. exec keeps the process inside the
-# bundle, so macOS names it after the bundle.
-cat > "$APP/Contents/MacOS/WisperAnk" <<LAUNCH
+# bundle, so macOS names it (and its permissions) after the bundle.
+cat > "$BUILD/Contents/MacOS/WisperAnk" <<LAUNCH
 #!/bin/bash
-cd "$REPO"
+cd "$REPO" || exit 1
+# Keep the log from growing forever: start a new one past 5 MB.
+if [ -f dictation.log ] && [ "\$(stat -f%z dictation.log)" -gt 5000000 ]; then
+    mv -f dictation.log dictation.log.1
+fi
 export PYTHONPATH="$SITE_PACKAGES:$REPO"
 exec "\$(dirname "\$0")/python-real" -u dictation.py "\$@" >> dictation.log 2>&1
 LAUNCH
-chmod +x "$APP/Contents/MacOS/WisperAnk"
+chmod +x "$BUILD/Contents/MacOS/WisperAnk"
 
 # Icon: render the same emoji the Dock uses into an .icns.
-ICONSET="$(mktemp -d)/WisperAnk.iconset"
+ICONSET="$(dirname "$BUILD")/WisperAnk.iconset"
 mkdir "$ICONSET"
 ./venv/bin/python -c "
 from whisper_dictation.app_identity import render_icon_png
@@ -56,26 +65,47 @@ for s in 16 32 128 256 512; do
     sips -z $((s*2)) $((s*2)) "$ICONSET/big.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
 rm "$ICONSET/big.png"
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/WisperAnk.icns"
+iconutil -c icns "$ICONSET" -o "$BUILD/Contents/Resources/WisperAnk.icns"
 
-cat > "$APP/Contents/Info.plist" <<PLIST
+cat > "$BUILD/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>WisperAnk</string>
   <key>CFBundleDisplayName</key><string>WisperAnk</string>
-  <key>CFBundleIdentifier</key><string>local.wisperank</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleExecutable</key><string>WisperAnk</string>
   <key>CFBundleIconFile</key><string>WisperAnk</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>NSMicrophoneUsageDescription</key><string>WisperAnk records your voice to transcribe it.</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>WisperAnk listens while you hold the hotkey and turns your speech into text, entirely on this Mac.</string>
 </dict></plist>
 PLIST
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
-echo "Built $APP"
 
-if [ "$1" = "--install" ]; then
-    rm -rf "/Applications/$APP"
-    cp -R "$APP" /Applications/
-    echo "Installed /Applications/$APP"
+codesign --force --deep --sign - "$BUILD" >/dev/null 2>&1 || true
+
+# Identical inputs give an identical signed app, so keep the installed one
+# as-is: replacing it would change nothing but could disturb its permissions.
+cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+if [ -d "$APP" ] && [ -n "$(cdhash "$BUILD")" ] && [ "$(cdhash "$BUILD")" = "$(cdhash "$APP")" ] \
+        && diff -rq "$BUILD" "$APP" >/dev/null 2>&1; then
+    echo "✅ $APP is up to date"
+    exit 0
 fi
+
+mkdir -p "$APP_DIR"
+rm -rf "$APP"
+cp -R "$BUILD" "$APP"
+# Older versions built the app inside this folder; one copy avoids confusion.
+rm -rf "$REPO/WisperAnk.app"
+echo "✅ Built $APP"
+
+# macOS ties permissions to the exact build. Grants made for an older build
+# no longer match and would show as "on" while not working, so clear them;
+# the app asks again on its next launch.
+for service in Microphone ListenEvent Accessibility; do
+    tccutil reset "$service" "$BUNDLE_ID" >/dev/null 2>&1 || true
+done
+echo "   macOS will ask for WisperAnk's permissions on its next launch."

@@ -42,11 +42,22 @@ def _ensure_accessibility_permission() -> None:
     if not trusted:
         print(
             "⚠️  Accessibility permission is required to type dictated text.\n"
-            "   Grant it in System Settings > Privacy & Security > "
+            "   Grant it in System Settings → Privacy & Security → "
             "Accessibility\n"
-            "   (enable your terminal app, e.g. iTerm2 or Terminal), then "
-            "restart dictation."
+            "   (to WisperAnk, or to your terminal app if you started it from "
+            "one), then restart WisperAnk."
         )
+
+
+def _frontmost_pid() -> int | None:
+    """PID of the app that currently has keyboard focus, if known."""
+    try:
+        from AppKit import NSWorkspace
+
+        app = NSWorkspace.sharedWorkspace().frontmostApplication()
+        return app.processIdentifier() if app else None
+    except Exception:
+        return None
 
 
 def _frontmost_app_name() -> str:
@@ -63,14 +74,22 @@ def _frontmost_app_name() -> str:
 class TextTyper:
     """Types text into the currently focused application using macOS CGEvents."""
 
-    def __init__(self):
-        self.source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState)
-        _ensure_accessibility_permission()
+    #: How often (in characters) to check that focus hasn't moved.
+    FOCUS_CHECK_EVERY = 10
 
-    def type_text(self, text: str):
-        """Type text character by character into the focused app."""
+    def __init__(self, prompt: bool = False):
+        self.source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState)
+        if prompt:
+            _ensure_accessibility_permission()
+
+    def type_text(self, text: str) -> bool:
+        """Type text character by character into the focused app.
+
+        Returns False if typing stopped early because the user switched to
+        another app mid-way (the rest would have landed in the wrong place).
+        """
         if not text:
-            return
+            return True
 
         # Defense in depth: permission can be revoked mid-session (e.g. the
         # user removes the app from System Settings), and Secure Keyboard
@@ -88,9 +107,14 @@ class TextTyper:
                 f"system-wide until it's turned off."
             )
 
-        for char in text:
+        target = _frontmost_pid()
+        for i, char in enumerate(text):
+            if i and i % self.FOCUS_CHECK_EVERY == 0 and _frontmost_pid() != target:
+                print("⚠️  Focus moved to another app; stopped typing")
+                return False
             self._type_char(char)
             time.sleep(0.008)  # Small delay for reliability
+        return True
 
     def _type_char(self, char: str):
         """Type a single Unicode character."""

@@ -1,56 +1,54 @@
 #!/bin/bash
-# Quick launcher: starts dictation in the background, immune to terminal
-# close/hangup (SIGHUP) and closed shells. Logs go to dictation.log.
+# Starts WisperAnk in the background as a normal Mac app, so macOS asks for
+# (and remembers) permissions for "WisperAnk" itself, whichever terminal you
+# start it from. Logs go to dictation.log in this folder.
 #
-# Usage: ./start_dictation.sh [extra args passed to dictation.py]
+# Usage: ./start_dictation.sh [options for this run, see --help]
 
 cd "$(dirname "$0")"
+PID_FILE="$HOME/.whisper_dictation/wisperank.pid"
+APP="${WISPERANK_APP_DIR:-$HOME/Applications}/WisperAnk.app"
 
-if [ -f dictation.pid ] && kill -0 "$(cat dictation.pid)" 2>/dev/null; then
-    echo "⚠️  Already running (PID $(cat dictation.pid)). Run ./stop_dictation.sh first."
+running_pid() {
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null)" || return 1
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && echo "$pid"
+}
+
+if pid="$(running_pid)"; then
+    echo "⚠️  WisperAnk is already running (PID $pid). Stop it with ./stop_dictation.sh"
     exit 1
 fi
-rm -f dictation.pid
 
 if [ ! -x venv/bin/python ]; then
     echo "❌ Not installed yet. Run ./install.sh first."
     exit 1
 fi
 
-APP_BIN=WisperAnk.app/Contents/MacOS/WisperAnk
-# (Re)build the app if it's missing, or if its copied Python no longer runs
-# (e.g. `brew upgrade python` removed the version it was linked against).
-if [ ! -x "$APP_BIN" ] || ! WisperAnk.app/Contents/MacOS/python-real -c "" 2>/dev/null; then
-    echo "🔨 Building WisperAnk.app..."
-    if ./build_app.sh; then
-        echo "   (A rebuilt app may need its Accessibility / Input Monitoring"
-        echo "    permissions re-granted — see README → Permissions.)"
-    else
-        echo "↪️  Falling back to running with the venv's Python directly."
-        APP_BIN="./venv/bin/python"
-        set -- -u dictation.py "$@"
-    fi
-fi
-
-if [ "$APP_BIN" = "./venv/bin/python" ]; then
-    nohup "$APP_BIN" "$@" >> dictation.log 2>&1 &
+# Builds the app if it's missing or out of date (e.g. after `brew upgrade
+# python`); an up-to-date app is left untouched.
+if ./build_app.sh >/dev/null 2>build_error.txt; then
+    rm -f build_error.txt
+    open "$APP" --args "$@"
+    how="app"
 else
-    # Run through the app bundle so the Dock shows "WisperAnk".
-    nohup "$APP_BIN" "$@" > /dev/null 2>&1 &
-fi
-PID=$!
-echo $PID > dictation.pid
-disown
-
-# Catch an immediate crash (bad flag, missing dependency...) instead of
-# reporting success for a process that's already gone.
-sleep 2
-if ! kill -0 "$PID" 2>/dev/null; then
-    rm -f dictation.pid
-    echo "❌ WisperAnk exited right after starting. Last lines of dictation.log:"
-    tail -n 15 dictation.log 2>/dev/null
-    exit 1
+    echo "⚠️  Couldn't build the WisperAnk app ($(head -n 1 build_error.txt)); running"
+    echo "   it from this terminal instead, so permissions go to your terminal app."
+    rm -f build_error.txt
+    nohup ./venv/bin/python -u dictation.py "$@" >> dictation.log 2>&1 &
+    disown
+    how="terminal"
 fi
 
-echo "✅ Started (PID $PID). Logs: tail -f dictation.log"
-echo "   The first launch downloads the speech model, which can take a minute."
+# Wait for it to come up, and report a crash instead of a false success.
+for _ in $(seq 1 20); do
+    sleep 0.5
+    if pid="$(running_pid)"; then
+        echo "✅ WisperAnk is running (PID $pid). Look for 🎙️ in the menu bar."
+        echo "   First launch: allow the permissions it asks for. Logs: tail -f dictation.log"
+        exit 0
+    fi
+done
+echo "❌ WisperAnk didn't start. Last lines of dictation.log:"
+tail -n 15 dictation.log 2>/dev/null
+exit 1
