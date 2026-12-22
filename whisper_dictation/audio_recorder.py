@@ -69,6 +69,7 @@ class AudioRecorder:
         )
         stream.start()
         self.stream = stream
+        print("🎙️  Microphone opened")
 
     def start(self):
         """Start capturing audio into the buffer."""
@@ -123,7 +124,11 @@ class AudioRecorder:
                 return
             self._idle_timer = None
             stream, self.stream = self.stream, None
-        if stream is not None and not self._close_stream(stream):
+        if stream is None:
+            return
+        if self._close_stream(stream):
+            print("🎙️  Microphone released after idle time")
+        else:
             print("⚠️  Audio device did not release in time", file=sys.stderr)
 
     def close(self):

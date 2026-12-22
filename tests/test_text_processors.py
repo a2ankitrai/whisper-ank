@@ -252,6 +252,55 @@ class TestGramformerCorrector:
             result = corrector.correct("He are here.")
             # Will mark as unavailable or return original
 
+    @staticmethod
+    def _corrector_with(fake_correct):
+        from whisper_dictation.grammar_corrector import GramformerCorrector
+
+        class FakeModel:
+            calls = []
+
+            def correct(self, sentence, max_candidates=1):
+                FakeModel.calls.append(sentence)
+                return {fake_correct(sentence)}
+
+        corrector = GramformerCorrector()
+        corrector._model = FakeModel()
+        return corrector, FakeModel.calls
+
+    def test_long_dictation_is_not_cut_off(self):
+        """The model only outputs ~128 tokens, so text goes in one sentence at a time."""
+        sentences = [f"This is sentence number {i} of a long dictation." for i in range(30)]
+        text = " ".join(sentences)
+        # Simulate the model's output cap: it keeps only the first 60 characters.
+        corrector, calls = self._corrector_with(lambda s: s[:60])
+
+        result = corrector.correct(text)
+
+        assert result == text
+        assert len(calls) == 30
+
+    def test_corrects_each_sentence(self):
+        corrector, _ = self._corrector_with(lambda s: s.replace("buyed", "bought"))
+
+        result = corrector.correct("He buyed apples. Then he buyed pears!")
+
+        assert result == "He bought apples. Then he bought pears!"
+
+    def test_keeps_sentence_when_correction_is_truncated(self):
+        corrector, _ = self._corrector_with(lambda s: s[: len(s) // 2])
+
+        result = corrector.correct("A fairly long sentence that the model shortens badly.")
+
+        assert result == "A fairly long sentence that the model shortens badly."
+
+    def test_keeps_sentence_when_model_fails(self):
+        def boom(_):
+            raise RuntimeError("model error")
+
+        corrector, _ = self._corrector_with(boom)
+
+        assert corrector.correct("Keep me. And me.") == "Keep me. And me."
+
 
 class TestCreateGrammarCorrector:
     """Tests for create_grammar_corrector factory function."""

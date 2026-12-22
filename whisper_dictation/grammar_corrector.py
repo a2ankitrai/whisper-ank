@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from abc import abstractmethod
 
@@ -92,15 +93,33 @@ class GramformerCorrector(GrammarCorrector):
         if model == "unavailable":
             return text
 
-        # Gramformer works best with individual sentences
+        # The model writes at most ~128 tokens, so a whole dictation sent at
+        # once loses everything past that point. Correct one sentence at a time.
+        pieces = re.split(r"(?<=[.!?…])(\s+)", text)
+        return "".join(
+            piece if not piece.strip() else self._correct_sentence(model, piece)
+            for piece in pieces
+        )
+
+    # A correction this much shorter than its input was cut off, not fixed.
+    MIN_LENGTH_RATIO = 0.8
+    # Longer runs can exceed the model's output limit, so leave them as spoken.
+    MAX_WORDS = 60
+
+    def _correct_sentence(self, model, sentence: str) -> str:
+        if len(sentence.split()) > self.MAX_WORDS:
+            return sentence
         try:
-            corrections = model.correct(text, max_candidates=1)
-            if corrections:
-                return list(corrections)[0]
+            corrections = model.correct(sentence, max_candidates=1)
         except Exception as e:
             print(f"⚠️  Gramformer error: {e}", file=sys.stderr)
-
-        return text
+            return sentence
+        if not corrections:
+            return sentence
+        corrected = next(iter(corrections)).strip()
+        if len(corrected) < len(sentence.strip()) * self.MIN_LENGTH_RATIO:
+            return sentence
+        return corrected
 
 
 def create_grammar_corrector(engine: str | None, language: str = "en") -> GrammarCorrector | None:
