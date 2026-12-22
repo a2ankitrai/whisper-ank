@@ -15,3 +15,7 @@ venv/
 .coverage
 htmlcov/
 WisperAnk.app/
+
+# Local planning notes and assistant instructions (not published)
+docs/superpowers/
+CLAUDE.md

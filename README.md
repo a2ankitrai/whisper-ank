@@ -28,7 +28,8 @@ no audio ever leaves your computer.
 6. [Troubleshooting](#troubleshooting)
 7. [Updating and uninstalling](#updating-and-uninstalling)
 8. [Privacy](#privacy)
-9. [Development](#development)
+9. [How it works](#how-it-works)
+10. [Development](#development)
 
 ---
 
@@ -356,25 +357,46 @@ rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*   # speech mod
 
 ---
 
-## Development
+## How it works
 
-```bash
-git clone https://github.com/a2ankitrai/whisper-ank.git && cd whisper-ank
-./install.sh --skip-model --no-start
-./venv/bin/python -m pytest                       # run the test suite
-./venv/bin/python dictation.py --no-gui           # run in the foreground with console output
+1. **Hotkey.** A keyboard listener (`pynput`, on a macOS event tap) watches for the
+   hotkey. If the tap dies, or permissions are granted after it started, it is
+   rebuilt automatically.
+2. **Recording.** `sounddevice` captures 16 kHz mono audio. The microphone opens on
+   the first dictation and stays open so the next one starts instantly. It is
+   released 2 minutes after the last dictation, which turns off macOS's orange
+   microphone dot.
+3. **Transcription.** `faster-whisper` turns the audio into text on your Mac. The
+   model loads in the background at startup; the first run downloads it.
+4. **Clean-up.** The text passes through processors, in order: personal dictionary,
+   filler removal, snippets, grammar (optional) and translation (optional).
+   Gramformer corrects one sentence at a time, because its model can only write a
+   short piece of text in one go.
+5. **Typing.** The result is typed into the focused app with macOS keyboard events
+   (`CGEvent`). Typing stops if you switch to another app partway through.
+
+**The app and macOS permissions.** macOS grants Microphone, Input Monitoring and
+Accessibility to a specific app. `build_app.sh` builds `WisperAnk.app` around a small
+compiled launcher (`macos/launcher.c`). The launcher runs Python inside the app's own
+process, so the permissions you grant to WisperAnk apply to what actually runs. The
+app is signed locally. macOS ties permissions to that exact build, so the build
+script leaves an unchanged app alone and only asks for permissions again after a
+real rebuild.
+
+**Interface.** The menu bar icon uses `rumps`. The setup and Settings windows are
+native AppKit windows built with PyObjC. Settings are saved as JSON in
+`~/.whisper_dictation/`.
+
+### Project layout
+
 ```
-
-How it works: `pynput` watches for the hotkey → `sounddevice` records 16 kHz audio →
-`faster-whisper` transcribes it → text processors (dictionary, filler removal, snippets,
-grammar, translation) clean it up → macOS `CGEvent`s type it into the focused app.
-The menu bar app uses `rumps`; the setup and Settings windows use AppKit via PyObjC.
-`build_app.sh` wraps the environment's Python in `WisperAnk.app` so macOS shows the app's
-own name in the Dock and in permission prompts.
-
-```
+install.sh                 one-line installer (Python, virtual environment, app, model)
+build_app.sh               builds and signs WisperAnk.app
+start_dictation.sh         start WisperAnk (stop_dictation.sh to stop it)
+dictation.py               entry point
+macos/launcher.c           the app's executable: runs Python in-process
 whisper_dictation/
-├── cli.py                 command-line entry point
+├── cli.py                 command-line options, single-instance guard
 ├── dictation_app.py       hotkey handling, recording, processing queue, status
 ├── menu_bar_app.py        menu bar icon and menu
 ├── permissions.py         check / request / reset macOS permissions
@@ -383,13 +405,26 @@ whisper_dictation/
 ├── config.py              settings model; config_store.py saves it as JSON
 ├── login_item.py          "Start at Login"
 ├── keyboard.py            hotkey matching and a self-healing keyboard listener
-├── audio_recorder.py      microphone capture
+├── audio_recorder.py      microphone capture and idle release
+├── audio_feedback.py      start and stop sounds
 ├── transcriber.py         faster-whisper wrapper (loads the model in the background)
 ├── text_processors.py     dictionary, filler removal, snippets
 ├── grammar_corrector.py   LanguageTool / Gramformer
 ├── translator.py          Argos Translate
 ├── text_typer.py          types text via CGEvents
 └── app_identity.py        Dock name, icon and menu
+tests/                     pytest suite
+```
+
+---
+
+## Development
+
+```bash
+git clone https://github.com/a2ankitrai/whisper-ank.git && cd whisper-ank
+./install.sh --skip-model --no-start
+./venv/bin/python -m pytest                       # run the test suite
+./venv/bin/python dictation.py --no-gui           # run in the foreground with console output
 ```
 
 Contributions are welcome. Please run the tests before opening a pull request.
