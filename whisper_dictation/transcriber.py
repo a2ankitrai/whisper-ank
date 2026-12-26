@@ -25,6 +25,7 @@ class Transcriber:
     ):
         self.model_size = model_size
         self.model = None
+        self.on_gpu = False
         self.language = language
         self.translate = translate
         self.multilingual = multilingual
@@ -48,6 +49,7 @@ class Transcriber:
                 print(f"⏳ Loading Whisper model '{self.model_size}' on the GPU...")
                 try:
                     self.model = gpu_model.GpuWhisperModel(self.model_size)
+                    self.on_gpu = True
                     print("✅ Model loaded!")
                     return
                 except Exception as e:
@@ -63,8 +65,10 @@ class Transcriber:
     def transcribe(self, audio_path: Path) -> str:
         """Transcribe audio file to text."""
         self.load()
-        # Build hotwords string if provided
-        hotwords_str = " ".join(self.hotwords) if self.hotwords else None
+        # faster-whisper takes the hotwords as one string.
+        hotwords = self.hotwords or None
+        if hotwords and not self.on_gpu:
+            hotwords = " ".join(hotwords)
 
         # Determine task
         task = "translate" if self.translate else "transcribe"
@@ -79,7 +83,7 @@ class Transcriber:
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=500),
             multilingual=self.multilingual,
-            hotwords=hotwords_str,
+            hotwords=hotwords,
         )
 
         text = " ".join(segment.text.strip() for segment in segments)

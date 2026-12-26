@@ -209,6 +209,7 @@ class DictationApp:
         )
         if loaded_model is not None:
             transcriber.model = loaded_model
+            transcriber.on_gpu = current.on_gpu
 
         processors: list[TextProcessor] = []
 

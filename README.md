@@ -188,7 +188,7 @@ model downloads it when you press Save, which can take a while.
 | **Model size** | Speed vs. accuracy (see the table below). Default: `base` |
 | **Language** | The language you speak, or *Auto-detect*. Default: English |
 | **Multilingual** | For speech that mixes languages in one sentence (e.g. English + Hindi) |
-| **Translate to English** | Speak any language, get English text |
+| **Translate to English** | Speak any language, get English text. Not with the `large-v3-turbo` model ([why](#choosing-a-model)) |
 | **Target language** | Translate English output into another language ([needs an extra](#optional-extras)) |
 | **Grammar engine** | Optional grammar correction ([needs an extra](#optional-extras)) |
 | **Remove fillers** | Removes hesitation sounds: "um", "uh", "erm", "hmm". Real words like "like" or "well" are kept. |
@@ -213,6 +213,9 @@ model downloads it when you press Save, which can take a while.
 
 On Apple Silicon, `small` is a good balance. On an M4 Pro, a minute of speech took about 2 s with
 `small` and 6 s with `large-v3-turbo`, which made fewer mistakes.
+
+**`large-v3-turbo` can't translate.** It wasn't trained for *Translate to English* and may leave
+the text in the language you spoke. Use `small`, `medium` or `large-v3` for that.
 
 Models run on the GPU on Apple Silicon. Intel Macs, and the *Multilingual* setting, use the
 CPU, which is slower and downloads its own copy of the model (up to 3 GB).

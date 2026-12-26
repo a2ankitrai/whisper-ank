@@ -28,6 +28,12 @@ class TestChoosingTheEngine:
         self.gpu.side_effect = RuntimeError("no Metal device")
         assert Transcriber("small").model is self.cpu.return_value
 
+    def test_gpu_gets_the_hints_as_a_list(self, tmp_path):
+        self.gpu.return_value.transcribe.return_value = ([], None)
+        Transcriber("small", hotwords=["Zeplin", "go live"]).transcribe(tmp_path / "a.wav")
+        hints = self.gpu.return_value.transcribe.call_args.kwargs["hotwords"]
+        assert hints == ["Zeplin", "go live"]
+
     def test_mixed_language_speech_stays_on_the_cpu(self):
         assert Transcriber("small", multilingual=True).model is self.cpu.return_value
         self.gpu.assert_not_called()
@@ -58,13 +64,15 @@ class TestGpuWhisperModel:
     def test_passes_options_and_pads_short_clips(self, engine, clip):
         speech = [{"start": 0, "end": 8000}]
         with patch("faster_whisper.vad.get_speech_timestamps", return_value=speech):
-            segments, _ = engine.transcribe(clip, task="translate", hotwords="Zeplin")
+            segments, _ = engine.transcribe(clip, task="translate", hotwords=["Zeplin", "go live"])
         assert segments[0].text == " Hello"
         call = engine._model.transcribe.call_args
         assert len(call.args[0]) > 16000
         assert call.kwargs["language"] == "auto"
         assert call.kwargs["translate"] is True
-        assert call.kwargs["initial_prompt"] == "Zeplin"
+        # Whisper copies the style of its prompt: a bare word list makes it
+        # leave out all punctuation and capitals.
+        assert call.kwargs["initial_prompt"] == "Hello. This is about Zeplin, go live."
 
     def test_every_selectable_model_has_a_gpu_file(self):
         from whisper_dictation.settings_window import MODEL_SIZE_CHOICES
