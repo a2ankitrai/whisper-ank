@@ -47,6 +47,22 @@ def bundle_path() -> str | None:
     return NSBundle.mainBundle().bundlePath()
 
 
+def relaunch_command(pid: int, command: list[str]) -> list[str]:
+    """Shell command that runs `command` once process `pid` has exited.
+
+    Opening the app while the old instance is still quitting would only
+    bring that one to the front. If it hasn't quit after 10s, it is killed.
+    """
+    script = (
+        "i=0; "
+        'while kill -0 "$0" 2>/dev/null; do '
+        '[ $i -ge 50 ] && { kill -9 "$0"; break; }; '
+        "sleep 0.2; i=$((i+1)); done; "
+        'sleep 0.5; exec "$@"'
+    )
+    return ["/bin/sh", "-c", script, str(pid), *command]
+
+
 class MenuBarApp(rumps.App):
     """macOS menu bar presence for a running DictationApp."""
 
@@ -218,16 +234,16 @@ class MenuBarApp(rumps.App):
         """Relaunch, e.g. so newly granted permissions take effect."""
         path = bundle_path()
         if path is not None:
-            # Reopen once this instance has exited (one instance at a time).
-            subprocess.Popen(
-                ["/bin/sh", "-c", f'sleep 1.5; open "{path}"'],
-                start_new_session=True,
-            )
+            command = ["/usr/bin/open", path]
         else:
-            subprocess.Popen(
-                ["/bin/sh", "-c", 'sleep 1.5; exec "$0" "$@"', sys.executable, *sys.argv],
-                start_new_session=True,
-            )
+            command = [sys.executable, *sys.argv]
+        # `open` passes our environment on to the new app. With this marker
+        # set, the launcher (macos/launcher.c) would take the new app for a
+        # Python helper process, which exits straight away.
+        env = {k: v for k, v in os.environ.items() if k != "WISPERANK_STARTED"}
+        subprocess.Popen(
+            relaunch_command(os.getpid(), command), env=env, start_new_session=True
+        )
         self._quit(None)
 
     def _quit(self, _sender):

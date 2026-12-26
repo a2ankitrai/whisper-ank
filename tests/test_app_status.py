@@ -97,7 +97,7 @@ class TestOrderedProcessing:
         typed = []
         delays = {1: 0.15, 2: 0.0, 3: 0.05}  # first one is the slowest
 
-        def process(audio):
+        def process(audio, _type_result):
             time.sleep(delays[audio])
             typed.append(audio)
 
@@ -113,7 +113,7 @@ class TestOrderedProcessing:
     def test_a_crash_does_not_stop_later_recordings(self, app):
         done = []
 
-        def process(audio):
+        def process(audio, _type_result):
             if audio == 1:
                 raise RuntimeError("boom")
             done.append(audio)

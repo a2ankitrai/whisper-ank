@@ -136,10 +136,33 @@ example *"No speech detected. Check the microphone…"*).
 | Start again later | open **WisperAnk** from Spotlight, Launchpad or `~/Applications` |
 
 **Toggle mode.** If holding keys during long sentences is tiring, choose menu bar 🎙️ →
-*Recording Mode*: then press `⌥D` once to start and again to stop.
+*Recording Mode*: then press `⌥D` once to start and again to stop. A recording left on by
+accident stops after 10 minutes; its text isn't typed, but the replay hotkey types it.
 
 **If you switch apps while text is being typed,** WisperAnk stops typing so the rest
 doesn't land in the wrong window. Press `⌃⌥V` in the right place to type it again.
+
+### Long dictations
+
+WisperAnk transcribes after you stop, so the longer you speak, the longer you wait. Measured
+on an M4 Pro with the `small` model and Gramformer:
+
+| You speak for | Transcribe | Grammar | Type it out | Total wait |
+|---|---|---|---|---|
+| 1 minute | 12 s | 2 s | 10 s | about 25 s |
+| 3 minutes | 33 s | 7 s | 29 s | about 1 min 10 s |
+| 10 minutes (estimated) | 2 min | 25 s | 1.5 min | about 4 min |
+
+- **Up to about a minute** at a time feels quick. Past three minutes the wait is noticeable.
+- **In toggle mode, 10 minutes is the limit.** Recording then stops with the usual *pop*, and
+  anything you say after it isn't recorded. The text is kept, not typed: press the replay
+  hotkey (`⌃⌥V`) to type it.
+- **For an essay or blog post, dictate a paragraph at a time.** There's no limit on the number of
+  paragraphs, and you can start the next one while the last is still being transcribed: they
+  are typed in order. Stay in the same app, because switching away stops the typing.
+- Only the last 10 dictations are kept for replay, and they're gone when you quit.
+
+Without grammar correction, or with the `base` model, the wait is shorter.
 
 **Tips for good results**
 
