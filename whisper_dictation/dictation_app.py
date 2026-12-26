@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import permissions
@@ -57,8 +58,35 @@ def _describe(text: str) -> str:
     return text if LOG_TEXT else f"{len(text)} characters"
 
 
+#: Recordings waiting to be transcribed; the prefix lets us find leftovers.
+RECORDING_PREFIX = "wisperank-"
+
+
+@contextmanager
+def _full_speed(reason: str):
+    """Keep macOS from slowing us down (App Nap) while the user is waiting.
+
+    WisperAnk normally has no window open, which makes it a candidate.
+    """
+    from Foundation import NSActivityUserInitiatedAllowingIdleSystemSleep, NSProcessInfo
+
+    info = NSProcessInfo.processInfo()
+    activity = info.beginActivityWithOptions_reason_(
+        NSActivityUserInitiatedAllowingIdleSystemSleep, reason
+    )
+    try:
+        yield
+    finally:
+        info.endActivity_(activity)
+
+
 class DictationApp:
     """Main dictation application with push-to-talk and text processing pipeline."""
+
+    #: A toggle recording this long was probably left on by accident. Without
+    #: a limit it grows for hours, and transcribing it blocks every later
+    #: dictation, which looks like the app has stopped working.
+    MAX_TOGGLE_SECONDS = 10 * 60
 
     def __init__(
         self,
@@ -92,6 +120,7 @@ class DictationApp:
 
         # State
         self.is_recording = False
+        self.recording_started_at = 0.0
         self.running = True
         self.pressed_modifiers: set[str] = set()
         self.hotkey = config.hotkey
@@ -157,6 +186,18 @@ class DictationApp:
         invalid model size) never leaves the app with a half-updated
         pipeline — see apply_config().
         """
+        # Reuse models that are already loaded: a second copy takes seconds and
+        # hundreds of MB, just to change e.g. a dictionary entry.
+        current = getattr(self, "transcriber", None)
+        loaded_model = None
+        if (
+            load_model
+            and current is not None
+            and current.model_size == config.model_size
+            and current.multilingual == config.multilingual  # picks the engine
+        ):
+            loaded_model = current.model
+
         transcriber = Transcriber(
             model_size=config.model_size,
             language=config.language,
@@ -164,8 +205,11 @@ class DictationApp:
             multilingual=config.multilingual,
             # Correct spellings also bias Whisper toward the right word.
             hotwords=list(dict.fromkeys([*config.hotwords, *config.dictionary.values()])),
-            load=load_model,
+            load=load_model and loaded_model is None,
         )
+        if loaded_model is not None:
+            transcriber.model = loaded_model
+            transcriber.on_gpu = current.on_gpu
 
         processors: list[TextProcessor] = []
 
@@ -182,10 +226,10 @@ class DictationApp:
             processors.append(SnippetExpander(config.all_snippets))
 
         # 3. Grammar correction
-        grammar_corrector = create_grammar_corrector(
-            config.grammar_engine,
-            config.language or "en"
-        )
+        grammar_key = (config.grammar_engine, config.language or "en")
+        grammar_corrector = getattr(self, "grammar_corrector", None)
+        if grammar_corrector is None or grammar_key != self._grammar_key:
+            grammar_corrector = create_grammar_corrector(*grammar_key)
         if grammar_corrector:
             processors.append(grammar_corrector)
 
@@ -204,6 +248,7 @@ class DictationApp:
             self.problem = None
         self.processors = processors
         self.grammar_corrector = grammar_corrector
+        self._grammar_key = grammar_key
         self.translator = translator
 
     # Fields _build_pipeline() actually reads (kept in sync with its body).
@@ -240,6 +285,7 @@ class DictationApp:
             for field in self._PIPELINE_FIELDS
         ):
             self._build_pipeline(new_config)
+            self._warm_up_grammar()
 
         with self.lock:
             self.hotkey = new_config.hotkey
@@ -270,13 +316,13 @@ class DictationApp:
                 if command == "start":
                     self.audio_feedback.play_start()
                     self.recorder.start()
-                elif command == "stop":
+                elif command in ("stop", "stop_forgotten"):
                     self.audio_feedback.play_stop()
                     # Grab the audio here (bounded), but transcribe on a
                     # separate thread: transcription can take seconds and must
                     # never delay the next recording.
                     audio = self.recorder.stop()
-                    self._spawn_processing(audio)
+                    self._spawn_processing(audio, type_result=command == "stop")
                 elif command == "replay":
                     self._replay_last()
             except Exception as e:
@@ -288,7 +334,7 @@ class DictationApp:
                 self.command_started_at = None
                 self.commands.task_done()
 
-    def _spawn_processing(self, audio):
+    def _spawn_processing(self, audio, type_result: bool = True):
         """Queue a finished recording for the (single) processing thread."""
         with self.lock:
             self.pending += 1
@@ -297,17 +343,18 @@ class DictationApp:
                     target=self._processing_loop, daemon=True
                 )
                 self.processor.start()
-        self.audio_queue.put(audio)
+        self.audio_queue.put((audio, type_result))
 
     def _processing_loop(self):
         """Transcribe and type recordings one at a time, in recording order."""
         while self.running:
             try:
-                audio = self.audio_queue.get(timeout=0.2)
+                audio, type_result = self.audio_queue.get(timeout=0.2)
             except queue.Empty:
                 continue
             try:
-                self._process_recording(audio)
+                with _full_speed("Transcribing dictation"):
+                    self._process_recording(audio, type_result)
             except Exception as e:
                 print(f"❌ Error: {e}", file=sys.stderr)
             finally:
@@ -324,6 +371,7 @@ class DictationApp:
     def _start_recording(self):
         """Flag recording as active and queue the actual work. Caller holds lock."""
         self.is_recording = True
+        self.recording_started_at = time.monotonic()
         print("🎤 Recording... (release to transcribe)")
         self.commands.put("start")
 
@@ -331,6 +379,25 @@ class DictationApp:
         """Flag recording as finished and queue the actual work. Caller holds lock."""
         self.is_recording = False
         self.commands.put("stop")
+
+    def _check_recording_length(self):
+        """Finish a toggle recording that was probably left on by accident."""
+        with self.lock:
+            if (
+                not self.is_recording
+                or self.recording_mode != "toggle"
+                or time.monotonic() - self.recording_started_at < self.MAX_TOGGLE_SECONDS
+            ):
+                return
+            self.is_recording = False
+            self.commands.put("stop_forgotten")
+        print(f"⚠️  Recording reached {self.MAX_TOGGLE_SECONDS // 60} minutes, stopping it")
+
+    @staticmethod
+    def _remove_stale_recordings():
+        """Delete recordings left behind when an earlier run was killed."""
+        for path in Path(tempfile.gettempdir()).glob(f"{RECORDING_PREFIX}*.wav"):
+            path.unlink(missing_ok=True)
 
     def _replay_last(self):
         """Retype the most recent transcription (replay hotkey)."""
@@ -557,12 +624,17 @@ class DictationApp:
         }
         return mapping.get(key)
 
-    def _process_recording(self, audio=None):
-        """Process recorded audio: transcribe and apply processing pipeline."""
-        print("⏳ Processing...")
+    def _process_recording(self, audio=None, type_result: bool = True):
+        """Process recorded audio: transcribe and apply processing pipeline.
 
+        With type_result=False the text is only kept for the replay hotkey.
+        """
         if audio is None:
             audio = self.recorder.stop()
+        started = time.monotonic()
+        seconds = 0 if audio is None else len(audio) / 16000
+        print(f"⏳ Processing {seconds:.0f}s of audio...")
+
         if audio is None or len(audio) < 3200:  # < 0.2 seconds
             print("⚠️  Recording too short")
             self._show_notice("Recording too short. Hold the hotkey while you speak.")
@@ -570,7 +642,9 @@ class DictationApp:
             return
 
         # Save to temp file
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+        with tempfile.NamedTemporaryFile(
+            prefix=RECORDING_PREFIX, suffix=".wav", delete=False
+        ) as f:
             temp_path = Path(f.name)
 
         try:
@@ -581,7 +655,7 @@ class DictationApp:
                 self.problem = None
 
             if text:
-                print(f"📝 Transcribed: {_describe(text)}")
+                print(f"📝 Transcribed: {_describe(text)} in {time.monotonic() - started:.1f}s")
 
                 # Apply text processing pipeline
                 processed = text
@@ -598,13 +672,20 @@ class DictationApp:
                     self._show_notice("Only filler words were heard, so nothing was typed.")
                     return
                 self.history.append(processed)
-                if self.typer.type_text(processed + " ") is False:
+                if not type_result:
+                    replay = format_hotkey(*self.replay_hotkey)
+                    self._show_notice(
+                        f"Recording stopped after {self.MAX_TOGGLE_SECONDS // 60} minutes. "
+                        f"Press {replay} to type it."
+                    )
+                elif self.typer.type_text(processed + " ") is False:
                     replay = format_hotkey(*self.replay_hotkey)
                     self._show_notice(
                         f"Stopped typing because you switched apps. Press {replay} to retype it."
                     )
             else:
-                print("⚠️  No speech detected")
+                # Near zero means the microphone delivered silence.
+                print(f"⚠️  No speech detected (loudest level {abs(audio).max():.3f} of 1)")
                 self._show_notice(
                     "No speech detected. Check the microphone in System Settings → Sound."
                 )
@@ -810,6 +891,7 @@ class DictationApp:
             pass
 
         self._print_banner()
+        self._remove_stale_recordings()
         self._check_permissions(force=True)
 
         if not self.transcriber.loaded:
@@ -835,6 +917,8 @@ class DictationApp:
         rumps.Timer — exactly one of those two drives it in a given run,
         they are mutually exclusive main-thread owners.
         """
+        self._check_recording_length()
+
         if not self.listener.running:
             # The listener thread died (permissions revoked, tap creation
             # failed); rebuild it instead of going silent.

@@ -34,6 +34,8 @@ class AudioRecorder:
         self.stream = None
         self.lock = threading.Lock()
         self._idle_timer: threading.Timer | None = None
+        # Threads inside a PortAudio call that may still be blocked.
+        self._portaudio_threads: list[threading.Thread] = []
 
     def _audio_callback(self, indata, frames, time_info, status):
         if status:
@@ -61,6 +63,17 @@ class AudioRecorder:
             self.stream = None
             self._close_stream(stream)
 
+        try:
+            stream = self._open_stream()
+        except Exception as e:
+            print(f"⚠️  Microphone didn't open ({e}); refreshing audio devices", file=sys.stderr)
+            if not self._reset_portaudio():
+                raise
+            stream = self._open_stream()
+        self.stream = stream
+        print("🎙️  Microphone opened")
+
+    def _open_stream(self):
         stream = sd.InputStream(
             samplerate=self.sample_rate,
             channels=1,
@@ -68,8 +81,44 @@ class AudioRecorder:
             callback=self._audio_callback,
         )
         stream.start()
-        self.stream = stream
-        print("🎙️  Microphone opened")
+        return stream
+
+    def _reset_portaudio(self, timeout: float = 5.0) -> bool:
+        """Restart PortAudio so it sees the current audio devices.
+
+        PortAudio lists devices once, when it starts. After the microphone
+        changes (headset or dock unplugged, sleep) the default device it
+        remembers may be gone, and every open fails until it is restarted.
+
+        Returns False if that isn't possible: restarting it under a stream
+        that is still closing could crash.
+        """
+        if any(t.is_alive() for t in self._portaudio_threads):
+            return False
+        ok = threading.Event()
+
+        def reset():
+            try:
+                sd._terminate()
+            except Exception:
+                pass  # already shut down; starting it again is what matters
+            try:
+                sd._initialize()
+                ok.set()
+            except Exception as e:
+                print(f"⚠️  Could not restart audio: {e}", file=sys.stderr)
+
+        self._run_portaudio(reset, timeout)
+        return ok.is_set()
+
+    def _run_portaudio(self, call, timeout: float) -> bool:
+        """Run a PortAudio call that may block forever. True if it finished."""
+        thread = threading.Thread(target=call, daemon=True)
+        self._portaudio_threads = [t for t in self._portaudio_threads if t.is_alive()]
+        self._portaudio_threads.append(thread)
+        thread.start()
+        thread.join(timeout)
+        return not thread.is_alive()
 
     def start(self):
         """Start capturing audio into the buffer."""
@@ -143,8 +192,7 @@ class AudioRecorder:
                 file=sys.stderr,
             )
 
-    @staticmethod
-    def _close_stream(stream, timeout: float = 2.0) -> bool:
+    def _close_stream(self, stream, timeout: float = 2.0) -> bool:
         """Abort and close a stream, giving up after `timeout` seconds.
 
         PortAudio can block forever here, so it never runs on a thread we
@@ -161,10 +209,7 @@ class AudioRecorder:
             except Exception:
                 pass
 
-        thread = threading.Thread(target=closer, daemon=True)
-        thread.start()
-        thread.join(timeout)
-        return not thread.is_alive()
+        return self._run_portaudio(closer, timeout)
 
     def save_wav(self, audio: np.ndarray, path: Path):
         """Save audio to WAV file.

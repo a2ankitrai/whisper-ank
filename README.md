@@ -1,35 +1,49 @@
-# WisperAnk — local voice dictation for macOS
+<h1 align="center">🎙️ WisperAnk</h1>
 
-Hold a hotkey, speak, release: your words are typed into whatever app you're using.
-Speech recognition runs **entirely on your Mac** with [Whisper](https://github.com/openai/whisper)
-(via [faster-whisper](https://github.com/SYSTRAN/faster-whisper)). No account, no API key, and
-no audio ever leaves your computer.
+<p align="center">
+  <b>Talk instead of typing, in any Mac app.</b><br>
+  Hold a key, speak, release. Your words appear at the cursor.<br>
+  Free, open source, and nothing you say leaves your Mac.
+</p>
 
-![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
-![Python](https://img.shields.io/badge/python-3.10--3.14-green)
-![License](https://img.shields.io/badge/license-MIT-orange)
+<p align="center">
+  <img alt="macOS 13 or newer" src="https://img.shields.io/badge/platform-macOS%2013%2B-blue">
+  <img alt="Python 3.10 to 3.14" src="https://img.shields.io/badge/python-3.10--3.14-green">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-orange">
+</p>
 
-- ⌨️ **Works in any app:** editors, browsers, Slack, terminals, anything with a text cursor
-- 🎯 **Push-to-talk or toggle:** hold `⌥D` (Option+D) to talk, or press once to start and again to stop
-- 🎙️ **Menu bar app** that shows what it's doing, plus a guided setup and a Settings window
-- 🌍 **99 languages**, mixed-language speech, and translation into English
-- 📖 **Personal dictionary** for names and jargon, and **snippets** for text you type often
-- ✨ Optional grammar correction and offline translation into other languages
+<p align="center">
+  <img src="assets/demo.svg" width="880" alt="Illustration: hold Option+D, speak, release, and your words are typed into the app you are using">
+</p>
 
----
+```bash
+curl -fsSL https://raw.githubusercontent.com/a2ankitrai/wisper-ank/master/install.sh | bash
+```
 
-## Contents
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#using-it">Using it</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#development">Development</a>
+</p>
 
-1. [Install](#install)
-2. [First launch: allow permissions](#first-launch-allow-permissions)
-3. [Using it](#using-it)
-4. [Settings](#settings)
-5. [Optional extras](#optional-extras)
-6. [Troubleshooting](#troubleshooting)
-7. [Updating and uninstalling](#updating-and-uninstalling)
-8. [Privacy](#privacy)
-9. [How it works](#how-it-works)
-10. [Development](#development)
+## Why WisperAnk
+
+- 🔒 **Private.** Speech recognition runs on your Mac. No account, no API key, no subscription.
+- ⚡ **Fast.** On Apple Silicon it uses the GPU: a minute of speech becomes text in about 2 seconds
+  (M4 Pro, `small` model; [more timings](#long-dictations)).
+- ⌨️ **Works in any app** with a text cursor: editors, browsers, Slack, terminals.
+- 📖 **Learns your words.** Add names and jargon to a [personal dictionary](#personal-dictionary),
+  and [snippets](#snippets) for text you type often.
+- 🌍 **99 languages,** speech that mixes languages, and translation into English.
+- ✨ **Optional extras:** grammar correction and offline translation into other languages.
+
+<p align="center">
+  <img src="assets/how-it-works.svg" width="880" alt="Hold the hotkey, record, transcribe with Whisper on the GPU, clean up the text, type it at your cursor. Everything stays on your Mac.">
+</p>
 
 ---
 
@@ -136,10 +150,37 @@ example *"No speech detected. Check the microphone…"*).
 | Start again later | open **WisperAnk** from Spotlight, Launchpad or `~/Applications` |
 
 **Toggle mode.** If holding keys during long sentences is tiring, choose menu bar 🎙️ →
-*Recording Mode*: then press `⌥D` once to start and again to stop.
+*Recording Mode*: then press `⌥D` once to start and again to stop. A recording left on by
+accident stops after 10 minutes; its text isn't typed, but the replay hotkey types it.
 
 **If you switch apps while text is being typed,** WisperAnk stops typing so the rest
 doesn't land in the wrong window. Press `⌃⌥V` in the right place to type it again.
+
+### Long dictations
+
+WisperAnk transcribes after you stop, so the longer you speak, the longer you wait. Measured
+on an M4 Pro with the `small` model and Gramformer:
+
+| You speak for | Transcribe | Grammar | Type it out | Total wait |
+|---|---|---|---|---|
+| 1 minute | 2 s | 2 s | 10 s | about 15 s |
+| 3 minutes | 6 s | 7 s | 29 s | about 45 s |
+| 10 minutes (estimated) | 30 s | 25 s | 1.5 min | about 2.5 min |
+
+Nothing is typed until you stop, so you can switch between apps while you speak. Go to the
+app you want the text in before you stop. Grammar correction runs on the CPU, so it takes
+longer while other apps keep the Mac busy.
+
+- **Up to about a minute** at a time feels quick. Past three minutes the wait is noticeable.
+- **In toggle mode, 10 minutes is the limit.** Recording then stops with the usual *pop*, and
+  anything you say after it isn't recorded. The text is kept, not typed: press the replay
+  hotkey (`⌃⌥V`) to type it.
+- **For an essay or blog post, dictate a paragraph at a time.** There's no limit on the number of
+  paragraphs, and you can start the next one while the last is still being transcribed: they
+  are typed in order. Stay in the same app, because switching away stops the typing.
+- Only the last 10 dictations are kept for replay, and they're gone when you quit.
+
+Without grammar correction the wait is shorter.
 
 **Tips for good results**
 
@@ -160,7 +201,7 @@ model downloads it when you press Save, which can take a while.
 | **Model size** | Speed vs. accuracy (see the table below). Default: `base` |
 | **Language** | The language you speak, or *Auto-detect*. Default: English |
 | **Multilingual** | For speech that mixes languages in one sentence (e.g. English + Hindi) |
-| **Translate to English** | Speak any language, get English text |
+| **Translate to English** | Speak any language, get English text. Not with the `large-v3-turbo` model ([why](#choosing-a-model)) |
 | **Target language** | Translate English output into another language ([needs an extra](#optional-extras)) |
 | **Grammar engine** | Optional grammar correction ([needs an extra](#optional-extras)) |
 | **Remove fillers** | Removes hesitation sounds: "um", "uh", "erm", "hmm". Real words like "like" or "well" are kept. |
@@ -179,10 +220,18 @@ model downloads it when you press Save, which can take a while.
 | `tiny` | 75 MB | fastest | ★★☆☆☆ | older Macs, quick notes |
 | `base` | 150 MB | fast | ★★★☆☆ | **default**, everyday use |
 | `small` | 480 MB | medium | ★★★★☆ | noticeably better accuracy |
-| `medium` | 1.5 GB | slow | ★★★★☆ | accents, mixed languages |
-| `large-v3` | 3 GB | slowest | ★★★★★ | best accuracy on fast Macs |
+| `medium` | 540 MB | slow | ★★★★☆ | accents, mixed languages |
+| `large-v3-turbo` | 570 MB | medium | ★★★★★ | **best choice on a fast Mac**: close to `large-v3`, much faster |
+| `large-v3` | 1.1 GB | slowest | ★★★★★ | best accuracy, if you can wait |
 
-On Apple Silicon, `small` is a good balance.
+On Apple Silicon, `small` is a good balance. On an M4 Pro, a minute of speech took about 2 s with
+`small` and 6 s with `large-v3-turbo`, which made fewer mistakes.
+
+**`large-v3-turbo` can't translate.** It wasn't trained for *Translate to English* and may leave
+the text in the language you spoke. Use `small`, `medium` or `large-v3` for that.
+
+Models run on the GPU on Apple Silicon. Intel Macs, and the *Multilingual* setting, use the
+CPU, which is slower and downloads its own copy of the model (up to 3 GB).
 
 ### Personal dictionary
 
@@ -310,6 +359,7 @@ Rosetta when you install (`uname -m` should print `arm64`).
 Check your internet connection and free disk space. WisperAnk retries on your next dictation.
 To clear a broken download:
 ```bash
+rm -rf ~/.cache/huggingface/hub/models--ggerganov--whisper.cpp
 rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*
 ```
 
@@ -338,7 +388,8 @@ tccutil reset All local.wisperank.app                      # its permission entr
 rm -rf /Applications/WisperAnk.app ~/Applications/WisperAnk.app ~/.wisperank   # the app
 rm -rf ~/.whisper_dictation                                # settings, dictionary, snippets
 rm -f  ~/Library/LaunchAgents/local.wisperank.plist        # "Start at Login"
-rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*   # speech models
+rm -rf ~/.cache/huggingface/hub/models--ggerganov--whisper.cpp        # speech models
+rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*
 ```
 
 ---
@@ -366,7 +417,8 @@ rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*   # speech mod
    the first dictation and stays open so the next one starts instantly. It is
    released 2 minutes after the last dictation, which turns off macOS's orange
    microphone dot.
-3. **Transcription.** `faster-whisper` turns the audio into text on your Mac. The
+3. **Transcription.** `whisper.cpp` turns the audio into text on the Mac's GPU. If the
+   GPU can't be used, `faster-whisper` does it on the CPU (`WISPERANK_CPU=1` forces this). The
    model loads in the background at startup; the first run downloads it.
 4. **Clean-up.** The text passes through processors, in order: personal dictionary,
    filler removal, snippets, grammar (optional) and translation (optional).
@@ -407,12 +459,14 @@ whisper_dictation/
 ├── keyboard.py            hotkey matching and a self-healing keyboard listener
 ├── audio_recorder.py      microphone capture and idle release
 ├── audio_feedback.py      start and stop sounds
-├── transcriber.py         faster-whisper wrapper (loads the model in the background)
+├── transcriber.py         loads the speech model and transcribes
+├── gpu_model.py           whisper.cpp on the GPU
 ├── text_processors.py     dictionary, filler removal, snippets
 ├── grammar_corrector.py   LanguageTool / Gramformer
 ├── translator.py          Argos Translate
 ├── text_typer.py          types text via CGEvents
 └── app_identity.py        Dock name, icon and menu
+assets/                    images used in this README
 tests/                     pytest suite
 ```
 
@@ -436,6 +490,7 @@ Contributions are welcome. Please run the tests before opening a pull request.
 ## Acknowledgements
 
 [OpenAI Whisper](https://github.com/openai/whisper) ·
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) ·
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ·
 [pynput](https://github.com/moses-palmer/pynput) ·
 [sounddevice](https://github.com/spatialaudio/python-sounddevice) ·

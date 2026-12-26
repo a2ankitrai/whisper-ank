@@ -1,11 +1,14 @@
-"""Transcription using Faster-Whisper."""
+"""Transcription with Whisper: on the GPU if possible, else with Faster-Whisper."""
 
 from __future__ import annotations
 
+import sys
 import threading
 from pathlib import Path
 
 from faster_whisper import WhisperModel
+
+from . import gpu_model
 
 
 class Transcriber:
@@ -22,6 +25,7 @@ class Transcriber:
     ):
         self.model_size = model_size
         self.model = None
+        self.on_gpu = False
         self.language = language
         self.translate = translate
         self.multilingual = multilingual
@@ -39,6 +43,17 @@ class Transcriber:
         with self._load_lock:
             if self.model is not None:
                 return
+            # Switching language mid-recording needs faster-whisper;
+            # whisper.cpp picks one language for the whole recording.
+            if not self.multilingual and gpu_model.gpu_available():
+                print(f"⏳ Loading Whisper model '{self.model_size}' on the GPU...")
+                try:
+                    self.model = gpu_model.GpuWhisperModel(self.model_size)
+                    self.on_gpu = True
+                    print("✅ Model loaded!")
+                    return
+                except Exception as e:
+                    print(f"⚠️  Can't use the GPU, using the CPU instead: {e}", file=sys.stderr)
             print(f"⏳ Loading Faster-Whisper model '{self.model_size}'...")
             self.model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
             print("✅ Model loaded!")
@@ -50,8 +65,10 @@ class Transcriber:
     def transcribe(self, audio_path: Path) -> str:
         """Transcribe audio file to text."""
         self.load()
-        # Build hotwords string if provided
-        hotwords_str = " ".join(self.hotwords) if self.hotwords else None
+        # faster-whisper takes the hotwords as one string.
+        hotwords = self.hotwords or None
+        if hotwords and not self.on_gpu:
+            hotwords = " ".join(hotwords)
 
         # Determine task
         task = "translate" if self.translate else "transcribe"
@@ -66,7 +83,7 @@ class Transcriber:
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=500),
             multilingual=self.multilingual,
-            hotwords=hotwords_str,
+            hotwords=hotwords,
         )
 
         text = " ".join(segment.text.strip() for segment in segments)

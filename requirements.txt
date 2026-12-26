@@ -5,6 +5,8 @@ faster-whisper>=1.1.0
 # still passes when it decodes audio: every transcription fails with
 # "open() got an unexpected keyword argument 'metadata_errors'".
 av<19
+# Whisper on the GPU (Metal). Without it, faster-whisper runs on the CPU.
+pywhispercpp>=1.5.3,<2; platform_machine == "arm64"
 sounddevice
 numpy
 pynput

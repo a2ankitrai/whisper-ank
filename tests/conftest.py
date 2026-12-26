@@ -34,6 +34,13 @@ def all_permissions_granted():
 
 
 @pytest.fixture(autouse=True)
+def no_gpu_model():
+    """Tests mock faster-whisper; never load or download a real GPU model."""
+    with patch("whisper_dictation.gpu_model.gpu_available", return_value=False):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def isolated_user_files(tmp_path, monkeypatch):
     """Never read the developer's real ~/.whisper_dictation files."""
     from whisper_dictation import config

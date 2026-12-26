@@ -103,6 +103,18 @@ def release_pid_file() -> None:
         pass
 
 
+def finish_quit() -> None:
+    """Last step when the menu bar app quits: clean up and exit at once.
+
+    A normal exit runs the C libraries' own cleanup, where whisper.cpp
+    crashes (its GPU model is still loaded) and PortAudio can hang.
+    """
+    release_pid_file()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
+
+
 def _print_permission_help() -> None:
     """Headless mode has no setup window: report (and prompt for) what's missing."""
     from . import permissions
@@ -141,7 +153,7 @@ Options apply on top of your saved Settings, for this run only.
     parser.add_argument(
         "--model", "-m",
         default="base",
-        choices=["tiny", "base", "small", "medium", "large-v3"],
+        choices=["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"],
         help="Whisper model size (default: base)",
     )
     parser.add_argument(
@@ -293,7 +305,7 @@ Options apply on top of your saved Settings, for this run only.
 
             # Quitting the menu bar app ends the process inside Cocoa, so
             # the cleanup below never runs in GUI mode.
-            MenuBarApp(app, on_quit=release_pid_file).run()
+            MenuBarApp(app, on_quit=finish_quit).run()
     except KeyboardInterrupt:
         print("\n👋 Goodbye!")
     except Exception as e:
