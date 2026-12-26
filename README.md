@@ -2,7 +2,8 @@
 
 Hold a hotkey, speak, release: your words are typed into whatever app you're using.
 Speech recognition runs **entirely on your Mac** with [Whisper](https://github.com/openai/whisper)
-(via [faster-whisper](https://github.com/SYSTRAN/faster-whisper)). No account, no API key, and
+(via [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on the GPU, or
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the CPU). No account, no API key, and
 no audio ever leaves your computer.
 
 ![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
@@ -149,9 +150,13 @@ on an M4 Pro with the `small` model and Gramformer:
 
 | You speak for | Transcribe | Grammar | Type it out | Total wait |
 |---|---|---|---|---|
-| 1 minute | 12 s | 2 s | 10 s | about 25 s |
-| 3 minutes | 33 s | 7 s | 29 s | about 1 min 10 s |
-| 10 minutes (estimated) | 2 min | 25 s | 1.5 min | about 4 min |
+| 1 minute | 2 s | 2 s | 10 s | about 15 s |
+| 3 minutes | 6 s | 7 s | 29 s | about 45 s |
+| 10 minutes (estimated) | 30 s | 25 s | 1.5 min | about 2.5 min |
+
+Nothing is typed until you stop, so you can switch between apps while you speak. Go to the
+app you want the text in before you stop. Grammar correction runs on the CPU, so it takes
+longer while other apps keep the Mac busy.
 
 - **Up to about a minute** at a time feels quick. Past three minutes the wait is noticeable.
 - **In toggle mode, 10 minutes is the limit.** Recording then stops with the usual *pop*, and
@@ -162,7 +167,7 @@ on an M4 Pro with the `small` model and Gramformer:
   are typed in order. Stay in the same app, because switching away stops the typing.
 - Only the last 10 dictations are kept for replay, and they're gone when you quit.
 
-Without grammar correction, or with the `base` model, the wait is shorter.
+Without grammar correction the wait is shorter.
 
 **Tips for good results**
 
@@ -202,10 +207,15 @@ model downloads it when you press Save, which can take a while.
 | `tiny` | 75 MB | fastest | ★★☆☆☆ | older Macs, quick notes |
 | `base` | 150 MB | fast | ★★★☆☆ | **default**, everyday use |
 | `small` | 480 MB | medium | ★★★★☆ | noticeably better accuracy |
-| `medium` | 1.5 GB | slow | ★★★★☆ | accents, mixed languages |
-| `large-v3` | 3 GB | slowest | ★★★★★ | best accuracy on fast Macs |
+| `medium` | 540 MB | slow | ★★★★☆ | accents, mixed languages |
+| `large-v3-turbo` | 570 MB | medium | ★★★★★ | **best choice on a fast Mac**: close to `large-v3`, much faster |
+| `large-v3` | 1.1 GB | slowest | ★★★★★ | best accuracy, if you can wait |
 
-On Apple Silicon, `small` is a good balance.
+On Apple Silicon, `small` is a good balance. On an M4 Pro, a minute of speech took about 2 s with
+`small` and 6 s with `large-v3-turbo`, which made fewer mistakes.
+
+Models run on the GPU on Apple Silicon. Intel Macs, and the *Multilingual* setting, use the
+CPU, which is slower and downloads its own copy of the model (up to 3 GB).
 
 ### Personal dictionary
 
@@ -333,6 +343,7 @@ Rosetta when you install (`uname -m` should print `arm64`).
 Check your internet connection and free disk space. WisperAnk retries on your next dictation.
 To clear a broken download:
 ```bash
+rm -rf ~/.cache/huggingface/hub/models--ggerganov--whisper.cpp
 rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*
 ```
 
@@ -361,7 +372,8 @@ tccutil reset All local.wisperank.app                      # its permission entr
 rm -rf /Applications/WisperAnk.app ~/Applications/WisperAnk.app ~/.wisperank   # the app
 rm -rf ~/.whisper_dictation                                # settings, dictionary, snippets
 rm -f  ~/Library/LaunchAgents/local.wisperank.plist        # "Start at Login"
-rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*   # speech models
+rm -rf ~/.cache/huggingface/hub/models--ggerganov--whisper.cpp        # speech models
+rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*
 ```
 
 ---
@@ -389,7 +401,8 @@ rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*   # speech mod
    the first dictation and stays open so the next one starts instantly. It is
    released 2 minutes after the last dictation, which turns off macOS's orange
    microphone dot.
-3. **Transcription.** `faster-whisper` turns the audio into text on your Mac. The
+3. **Transcription.** `whisper.cpp` turns the audio into text on the Mac's GPU. If the
+   GPU can't be used, `faster-whisper` does it on the CPU (`WISPERANK_CPU=1` forces this). The
    model loads in the background at startup; the first run downloads it.
 4. **Clean-up.** The text passes through processors, in order: personal dictionary,
    filler removal, snippets, grammar (optional) and translation (optional).
@@ -430,7 +443,8 @@ whisper_dictation/
 ├── keyboard.py            hotkey matching and a self-healing keyboard listener
 ├── audio_recorder.py      microphone capture and idle release
 ├── audio_feedback.py      start and stop sounds
-├── transcriber.py         faster-whisper wrapper (loads the model in the background)
+├── transcriber.py         loads the speech model and transcribes
+├── gpu_model.py           whisper.cpp on the GPU
 ├── text_processors.py     dictionary, filler removal, snippets
 ├── grammar_corrector.py   LanguageTool / Gramformer
 ├── translator.py          Argos Translate
@@ -459,6 +473,7 @@ Contributions are welcome. Please run the tests before opening a pull request.
 ## Acknowledgements
 
 [OpenAI Whisper](https://github.com/openai/whisper) ·
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) ·
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ·
 [pynput](https://github.com/moses-palmer/pynput) ·
 [sounddevice](https://github.com/spatialaudio/python-sounddevice) ·

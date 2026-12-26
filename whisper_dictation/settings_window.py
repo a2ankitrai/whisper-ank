@@ -44,7 +44,7 @@ NUM_ROWS = 16
 
 GRAMMAR_ENGINE_CHOICES = ["none", "languagetool", "gramformer"]
 RECORDING_MODE_CHOICES = ["push_to_talk", "toggle"]
-MODEL_SIZE_CHOICES = ["tiny", "base", "small", "medium", "large-v3"]
+MODEL_SIZE_CHOICES = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
 
 # faster_whisper's supported language codes (faster_whisper.tokenizer's
 # private _LANGUAGE_CODES, copied here as a plain list rather than importing

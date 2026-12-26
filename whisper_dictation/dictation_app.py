@@ -190,7 +190,12 @@ class DictationApp:
         # hundreds of MB, just to change e.g. a dictionary entry.
         current = getattr(self, "transcriber", None)
         loaded_model = None
-        if load_model and current is not None and current.model_size == config.model_size:
+        if (
+            load_model
+            and current is not None
+            and current.model_size == config.model_size
+            and current.multilingual == config.multilingual  # picks the engine
+        ):
             loaded_model = current.model
 
         transcriber = Transcriber(

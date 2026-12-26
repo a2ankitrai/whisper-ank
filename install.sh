@@ -146,8 +146,8 @@ say "⬇️  Installing dependencies (a few minutes on first install)"
 if [ "$SKIP_MODEL" = 0 ]; then
     say "🧠 Downloading the default speech model (base, ~150 MB, one time only)"
     CT2_VERBOSE=-1 ./venv/bin/python -c "
-from faster_whisper import WhisperModel
-WhisperModel('base', device='cpu', compute_type='int8')
+from whisper_dictation.transcriber import Transcriber
+Transcriber('base')
 print('   Model ready.')" \
         || echo "⚠️  Model download failed; WisperAnk retries when you first dictate."
 fi
