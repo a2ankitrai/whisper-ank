@@ -684,7 +684,8 @@ class DictationApp:
                         f"Stopped typing because you switched apps. Press {replay} to retype it."
                     )
             else:
-                print("⚠️  No speech detected")
+                # Near zero means the microphone delivered silence.
+                print(f"⚠️  No speech detected (loudest level {abs(audio).max():.3f} of 1)")
                 self._show_notice(
                     "No speech detected. Check the microphone in System Settings → Sound."
                 )

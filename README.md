@@ -1,36 +1,49 @@
-# WisperAnk — local voice dictation for macOS
+<h1 align="center">🎙️ WisperAnk</h1>
 
-Hold a hotkey, speak, release: your words are typed into whatever app you're using.
-Speech recognition runs **entirely on your Mac** with [Whisper](https://github.com/openai/whisper)
-(via [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on the GPU, or
-[faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the CPU). No account, no API key, and
-no audio ever leaves your computer.
+<p align="center">
+  <b>Talk instead of typing, in any Mac app.</b><br>
+  Hold a key, speak, release. Your words appear at the cursor.<br>
+  Free, open source, and nothing you say leaves your Mac.
+</p>
 
-![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
-![Python](https://img.shields.io/badge/python-3.10--3.14-green)
-![License](https://img.shields.io/badge/license-MIT-orange)
+<p align="center">
+  <img alt="macOS 13 or newer" src="https://img.shields.io/badge/platform-macOS%2013%2B-blue">
+  <img alt="Python 3.10 to 3.14" src="https://img.shields.io/badge/python-3.10--3.14-green">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-orange">
+</p>
 
-- ⌨️ **Works in any app:** editors, browsers, Slack, terminals, anything with a text cursor
-- 🎯 **Push-to-talk or toggle:** hold `⌥D` (Option+D) to talk, or press once to start and again to stop
-- 🎙️ **Menu bar app** that shows what it's doing, plus a guided setup and a Settings window
-- 🌍 **99 languages**, mixed-language speech, and translation into English
-- 📖 **Personal dictionary** for names and jargon, and **snippets** for text you type often
-- ✨ Optional grammar correction and offline translation into other languages
+<p align="center">
+  <img src="assets/demo.svg" width="880" alt="Illustration: hold Option+D, speak, release, and your words are typed into the app you are using">
+</p>
 
----
+```bash
+curl -fsSL https://raw.githubusercontent.com/a2ankitrai/wisper-ank/master/install.sh | bash
+```
 
-## Contents
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#using-it">Using it</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#troubleshooting">Troubleshooting</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#development">Development</a>
+</p>
 
-1. [Install](#install)
-2. [First launch: allow permissions](#first-launch-allow-permissions)
-3. [Using it](#using-it)
-4. [Settings](#settings)
-5. [Optional extras](#optional-extras)
-6. [Troubleshooting](#troubleshooting)
-7. [Updating and uninstalling](#updating-and-uninstalling)
-8. [Privacy](#privacy)
-9. [How it works](#how-it-works)
-10. [Development](#development)
+## Why WisperAnk
+
+- 🔒 **Private.** Speech recognition runs on your Mac. No account, no API key, no subscription.
+- ⚡ **Fast.** On Apple Silicon it uses the GPU: a minute of speech becomes text in about 2 seconds
+  (M4 Pro, `small` model; [more timings](#long-dictations)).
+- ⌨️ **Works in any app** with a text cursor: editors, browsers, Slack, terminals.
+- 📖 **Learns your words.** Add names and jargon to a [personal dictionary](#personal-dictionary),
+  and [snippets](#snippets) for text you type often.
+- 🌍 **99 languages,** speech that mixes languages, and translation into English.
+- ✨ **Optional extras:** grammar correction and offline translation into other languages.
+
+<p align="center">
+  <img src="assets/how-it-works.svg" width="880" alt="Hold the hotkey, record, transcribe with Whisper on the GPU, clean up the text, type it at your cursor. Everything stays on your Mac.">
+</p>
 
 ---
 
@@ -453,6 +466,7 @@ whisper_dictation/
 ├── translator.py          Argos Translate
 ├── text_typer.py          types text via CGEvents
 └── app_identity.py        Dock name, icon and menu
+assets/                    images used in this README
 tests/                     pytest suite
 ```
 
